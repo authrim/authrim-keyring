@@ -133,7 +133,7 @@ struct AuthrimHAIPIssuanceTests {
         let browser = HAIPBrowser(parURL: Self.base + "/par")
         let vct = TestIssuer.vct
         let client = OpenID4VCIClient(
-            http: WalletHTTP(protocolClasses: [StubURLProtocol.self]), store: store,
+            http: WalletHTTP.inProcessStub(), store: store,
             makeKey: { tag in
                 let signer = TestSigner(tag: tag, key: P256.Signing.PrivateKey())
                 signers.value.append(signer)

@@ -93,6 +93,37 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// The same registry answered in-process, with no URLSession or URLProtocol in between. For
+    /// HTTP answers only: it skips `WalletHTTP`'s transport-error mapping, the size limit and the
+    /// 3xx check, so transport failures (`failWith`) and redirects are refused here; tests of those
+    /// keep using the URLProtocol path.
+    static func respond(to request: URLRequest) throws -> WalletHTTPResponse {
+        let key = "\(request.httpMethod ?? "GET") \(request.url?.absoluteString ?? "")"
+        lock.lock()
+        seen.append(request)
+        if let url = request.url?.absoluteString, let body = request.httpBody { bodies[url] = body }
+        let handler = handlers[key]
+        lock.unlock()
+        guard let handler else { throw URLError(.resourceUnavailable) }
+        let reply = handler(request)
+        precondition(reply.failWith == nil && reply.redirectTo == nil,
+                     "inProcessStub answers HTTP replies only; use the URLProtocol path for failures and redirects")
+        func header(_ name: String) -> String? {
+            reply.headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+        }
+        return WalletHTTPResponse(
+            status: reply.status, data: reply.body, dpopNonce: header("DPoP-Nonce"),
+            wwwAuthenticate: header("WWW-Authenticate"),
+            clientAttestationChallenge: header("OAuth-Client-Attestation-Challenge"))
+    }
+}
+
+extension WalletHTTP {
+    /// A `WalletHTTP` that answers from `StubURLProtocol`'s registry without a URLSession.
+    static func inProcessStub() -> WalletHTTP {
+        WalletHTTP(testResponse: { try StubURLProtocol.respond(to: $0) })
+    }
 }
 
 /// A holder key held in memory, standing in for the Secure Enclave.

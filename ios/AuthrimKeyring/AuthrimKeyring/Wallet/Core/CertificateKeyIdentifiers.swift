@@ -26,6 +26,27 @@ nonisolated enum CertificateKeyIdentifiers {
         return list.contains { $0.oid == wanted }
     }
 
+    /// Whether the certificate may sign other certificates: Basic Constraints (2.5.29.19) with `cA`
+    /// true and, when Key Usage (2.5.29.15) is present, `keyCertSign` in it. Path validation does not
+    /// ask this of a trust anchor, so a caller that turns a certificate into one asks it here.
+    static func isCertificateAuthority(_ certificateDER: Data) -> Bool {
+        let bytes = Array(certificateDER)
+        guard let list = extensions(in: bytes),
+              let constraints = list.first(where: { $0.oid == [0x55, 0x1D, 0x13] })
+        else { return false }
+        var content = Reader(bytes, constraints.value)
+        guard let sequence = content.read(tag: 0x30) else { return false }
+        var fields = Reader(bytes, sequence)
+        // `cA` is the optional first field and defaults to false.
+        guard fields.nextTag == 0x01, let flag = fields.read(tag: 0x01), flag.count == 1, bytes[flag.lowerBound] != 0
+        else { return false }
+        guard let usage = list.first(where: { $0.oid == [0x55, 0x1D, 0x0F] }) else { return true }
+        var usageContent = Reader(bytes, usage.value)
+        // A BIT STRING: the count of unused bits, then the bits. keyCertSign is bit 5 of the first octet.
+        guard let bits = usageContent.read(tag: 0x03), bits.count >= 2 else { return false }
+        return bytes[bits.lowerBound + 1] & 0x04 != 0
+    }
+
     /// All extensions (empty when the certificate has none), or nil when the DER is malformed.
     private static func extensions(in bytes: [UInt8]) -> [Extension]? {
         var document = Reader(bytes, 0..<bytes.count)

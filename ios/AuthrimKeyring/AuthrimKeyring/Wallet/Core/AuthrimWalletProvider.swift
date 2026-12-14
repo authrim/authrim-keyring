@@ -14,6 +14,7 @@ nonisolated final class AuthrimWalletProvider: WalletAttestationProvider, KeyAtt
     private let roots: [Data]
     private let clientID: String
     private let issuers: Set<String>
+    private let developerIssuers: DeveloperIssuerRegistry?
     private let appAttest: any AppAttestService
     private let state: any AppAttestStateStore
     private let http: WalletHTTP
@@ -23,22 +24,26 @@ nonisolated final class AuthrimWalletProvider: WalletAttestationProvider, KeyAtt
     init(
         origin: URL, issuer: URL, roots: [Data], clientID: String, issuers: Set<String>,
         appAttest: any AppAttestService, state: any AppAttestStateStore,
-        http: WalletHTTP = WalletHTTP(), now: @escaping @Sendable () -> Date = { Date() }
+        http: WalletHTTP = WalletHTTP(), now: @escaping @Sendable () -> Date = { Date() },
+        developerIssuers: DeveloperIssuerRegistry? = nil
     ) {
         self.origin = origin
         self.issuer = issuer
         self.roots = roots
         self.clientID = clientID
         self.issuers = issuers
+        self.developerIssuers = developerIssuers
         self.appAttest = appAttest
         self.state = state
         self.http = http
         self.now = now
     }
 
-    /// Only the credential issuers the build lists get an attestation.
+    /// Only the credential issuers the build lists, and those the user added in Settings > Developer,
+    /// get an attestation.
     func supports(issuer: URL) -> Bool {
-        issuers.contains(issuer.absoluteString) && !roots.isEmpty && appAttest.isSupported
+        (issuers.contains(issuer.absoluteString) || developerIssuers?.contains(issuer: issuer) == true)
+            && !roots.isEmpty && appAttest.isSupported
     }
 
     // MARK: Wallet attestation (for the DPoP key)
@@ -235,8 +240,11 @@ nonisolated final class AuthrimWalletProvider: WalletAttestationProvider, KeyAtt
 nonisolated struct PinnedKeyAttestationTrust: KeyAttestationTrustSource {
     let roots: [Data]
     let issuers: Set<String>
+    var developerIssuers: DeveloperIssuerRegistry? = nil
     func trustedRoots(for attestation: String, issuer: URL) async throws -> [Data] {
-        guard issuers.contains(issuer.absoluteString), !roots.isEmpty else {
+        guard issuers.contains(issuer.absoluteString) || developerIssuers?.contains(issuer: issuer) == true,
+              !roots.isEmpty
+        else {
             throw WalletError.unsupportedKeyAttestation
         }
         return roots

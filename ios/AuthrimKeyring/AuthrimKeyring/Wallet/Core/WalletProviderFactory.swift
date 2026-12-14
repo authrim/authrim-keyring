@@ -14,7 +14,8 @@ nonisolated enum WalletProviderFactory {
     /// is an error, not nil.
     static func make(
         config: WalletDeploymentConfig, isRelease: Bool, http: WalletHTTP = WalletHTTP(),
-        appAttest: (any AppAttestService)? = nil, state: any AppAttestStateStore = KeychainAppAttestState()
+        appAttest: (any AppAttestService)? = nil, state: any AppAttestStateStore = KeychainAppAttestState(),
+        developerIssuers: DeveloperIssuerRegistry? = nil
     ) throws -> AuthrimHAIPServices? {
         guard config.providerOrigin != nil else { return nil }
         try config.requireHAIPReady(isRelease: isRelease)
@@ -35,12 +36,13 @@ nonisolated enum WalletProviderFactory {
         }
         let provider = AuthrimWalletProvider(
             origin: origin, issuer: issuer, roots: config.providerRoots, clientID: config.clientID,
-            issuers: config.credentialIssuers, appAttest: service, state: state, http: http)
+            issuers: config.credentialIssuers, appAttest: service, state: state, http: http,
+            developerIssuers: developerIssuers)
         return AuthrimHAIPServices(
             walletAttestation: provider, keyAttestation: provider,
             keyAttestationTrust: PinnedKeyAttestationTrust(
-                roots: config.providerRoots, issuers: config.credentialIssuers),
-            issuerTrust: AuthrimCATrustSource(roots: config.authrimRoots))
+                roots: config.providerRoots, issuers: config.credentialIssuers, developerIssuers: developerIssuers),
+            issuerTrust: AuthrimCATrustSource(roots: config.authrimRoots, developerIssuers: developerIssuers))
     }
 }
 

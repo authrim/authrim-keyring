@@ -90,7 +90,7 @@
         "WALLET_CREDENTIAL_ISSUER_1[config=Staging]": "https://conformance.authrim.com",
         "WALLET_CLIENT_ID[config=Staging]": "keyring-ios-staging",
         "WALLET_REDIRECT_URI[config=Staging]": "https://keyring-staging.authrim.com/oauth/callback",
-        "AUTHRIM_ROOT_1[config=Staging]": "",
+        "AUTHRIM_ROOT_1[config=Staging]": "MIIB2TCCAX6gAwIBAgIQU9UPUHA5ldv7GVIxR4JoFjAKBggqhkjOPQQDAjA6MRAwDgYDVQQKDAdBdXRocmltMSYwJAYDVQQDDB1BdXRocmltIFJvb3QgQ0EgKGNvbmZvcm1hbmNlKTAeFw0yNjEyMTMxODU4MjFaFw00NjEyMDgxOTAzMjFaMDoxEDAOBgNVBAoMB0F1dGhyaW0xJjAkBgNVBAMMHUF1dGhyaW0gUm9vdCBDQSAoY29uZm9ybWFuY2UpMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGbfZbVc918XqYyoz8DUGkcELbAAsM8I54DF6kPvQiBc9YQObRcPNE6oKU4swlUmhmc3N4X97cxqG6Uaa7QumkaNmMGQwEgYDVR0TAQH/BAgwBgEB/wIBATAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFHzf6rdTwft9mr9IPms4JddXH7E3MB8GA1UdIwQYMBaAFHzf6rdTwft9mr9IPms4JddXH7E3MAoGCCqGSM49BAMCA0kAMEYCIQC+MfDvTCFjRJ8tIa3qlAzOoEy8mRkcE2y8jkuG8pJteAIhAPQH/Eg6YNukoWJmGIlYZdH2XfxU8zzWQiSNykC+GRRi",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "iphoneos",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",

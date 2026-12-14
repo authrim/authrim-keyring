@@ -9,6 +9,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:keyring-staging.authrim.com</string>
+		<string>webcredentials:keyring-staging.authrim.com</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>

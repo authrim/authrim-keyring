@@ -12,6 +12,7 @@ import Security
 nonisolated final class HAIPLoginClient: Sendable {
     private let http: WalletHTTP
     private let roots: [Data]
+    private let developerIssuers: DeveloperIssuerRegistry?
     private let consoleHosts: Set<String>
     private let adminVCTs: Set<String>
     private let now: @Sendable () -> Date
@@ -19,13 +20,14 @@ nonisolated final class HAIPLoginClient: Sendable {
 
     init(
         roots: [Data], consoleHosts: Set<String> = [], adminVCTs: Set<String> = [AuthrimCATrustSource.adminVCT],
-        http: WalletHTTP = WalletHTTP(),
+        http: WalletHTTP = WalletHTTP(), developerIssuers: DeveloperIssuerRegistry? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         sign: @escaping @Sendable (String, Data, String) throws -> Data = { tag, message, reason in
             try HolderKey.sign(tag: tag, message: message, reason: reason)
         }
     ) {
         self.roots = roots
+        self.developerIssuers = developerIssuers
         self.consoleHosts = Set(consoleHosts.map { $0.lowercased() })
         self.adminVCTs = adminVCTs
         self.http = http
@@ -34,6 +36,12 @@ nonisolated final class HAIPLoginClient: Sendable {
     }
 
     // MARK: Request
+
+    /// The build's roots, and for a host the user added in Settings > Developer the root added with
+    /// it. That root answers for this host only, and the request's certificate must name the host.
+    private func roots(for host: String) -> [Data] {
+        roots + (developerIssuers?.roots(forHost: host) ?? [])
+    }
 
     func preview(link text: String, credentials: [StoredCredential]) async throws -> HAIPLoginRequest {
         let link = try HAIPLoginLink(text)
@@ -46,14 +54,14 @@ nonisolated final class HAIPLoginClient: Sendable {
         guard response.status == 200, let jwt = String(data: response.data, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines), let parts = JWS.parse(jwt)
         else { throw WalletError.invalidRequest("The request could not be read (HTTP \(response.status)).") }
-        try verifySignature(parts, link: link, host: host)
+        try verifySignature(parts, link: link, host: host, roots: roots(for: host))
         return try HAIPLoginRequestValidator.validate(
             payload: parts.payload, link: link, verifierHost: host, credentials: credentials,
             adminVCTs: adminVCTs, now: now())
     }
 
     /// Header, certificate chain, `x509_hash` binding, verifier name and signature.
-    private func verifySignature(_ parts: JWS.Parts, link: HAIPLoginLink, host: String) throws {
+    private func verifySignature(_ parts: JWS.Parts, link: HAIPLoginLink, host: String, roots: [Data]) throws {
         let untrusted = WalletError.untrustedVerifier("The request is not signed by an Authrim verifier.")
         guard parts.header["alg"] as? String == "ES256", parts.header["typ"] as? String == "oauth-authz-req+jwt",
               parts.header["crit"] == nil, let encoded = parts.header["x5c"] as? [String], (1...8).contains(encoded.count)

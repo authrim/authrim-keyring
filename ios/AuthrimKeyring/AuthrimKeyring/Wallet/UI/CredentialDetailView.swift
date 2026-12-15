@@ -21,7 +21,8 @@ struct CredentialDetailView: View {
             Section("Issuer") {
                 IssuerLabel(issuer: credential.issuer, displayName: credential.issuerDisplayName,
                             trust: wallet.trust(for: credential.issuer),
-                            displayDirection: credential.issuerDisplayDirection)
+                            displayDirection: credential.issuerDisplayDirection,
+                            isDeveloperIssuer: wallet.isDeveloperIssuer(credential.issuer))
             }
             Section("Credential") {
                 LabeledContent("Name", value: (credential.credentialDisplay?.nameDirection ?? .auto)

@@ -17,6 +17,7 @@ final class WalletModel {
     let login: HAIPLoginClient?
     private let store: any CredentialStore
     private let trustedIssuers: [TrustedIssuer]
+    private let developerIssuers: DeveloperIssuerRegistry?
 
     /// Newest first.
     private(set) var credentials: [StoredCredential] = []
@@ -42,13 +43,20 @@ final class WalletModel {
         issuance: any CredentialIssuanceService, store: any CredentialStore,
         presentation: any PresentationService = OpenID4VPClient(),
         login: HAIPLoginClient? = nil,
-        trustedIssuers: [TrustedIssuer] = TrustedIssuer.all
+        trustedIssuers: [TrustedIssuer] = TrustedIssuer.all,
+        developerIssuers: DeveloperIssuerRegistry? = nil
     ) {
         self.issuance = issuance
         self.presentation = presentation
         self.login = login
         self.store = store
         self.trustedIssuers = trustedIssuers
+        self.developerIssuers = developerIssuers
+    }
+
+    /// Whether the user added this issuer in Settings > Developer.
+    func isDeveloperIssuer(_ issuer: URL) -> Bool {
+        developerIssuers?.contains(issuer: issuer) == true
     }
 
     func trust(for issuer: URL) -> IssuerTrust {

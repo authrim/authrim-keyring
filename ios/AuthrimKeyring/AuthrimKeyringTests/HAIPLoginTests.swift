@@ -86,11 +86,14 @@ struct HAIPLoginTests {
             + Self.requestURL.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
     }
 
-    private func client(roots: [Data]? = nil, consoleHosts: Set<String> = [], adminVCTs: Set<String> = [TestIssuer.vct]) -> HAIPLoginClient {
+    private func client(
+        roots: [Data]? = nil, consoleHosts: Set<String> = [], adminVCTs: Set<String> = [TestIssuer.vct],
+        developerIssuers: DeveloperIssuerRegistry? = nil
+    ) -> HAIPLoginClient {
         let holder = holder
         return HAIPLoginClient(
             roots: roots ?? [root], consoleHosts: consoleHosts, adminVCTs: adminVCTs,
-            http: WalletHTTP(protocolClasses: [StubURLProtocol.self]),
+            http: WalletHTTP(protocolClasses: [StubURLProtocol.self]), developerIssuers: developerIssuers,
             sign: { _, message, _ in try holder.sign(message) })
     }
 
@@ -138,6 +141,25 @@ struct HAIPLoginTests {
             "haip-vp://?client_id=\(clientID)&request_uri=" + "http://issuer.example.com/vp/login/request/x",
         ] {
             #expect(throws: WalletError.self, Comment(rawValue: text)) { _ = try HAIPLoginLink(text) }
+        }
+    }
+
+    /// A root added in Settings > Developer answers for the host it was added with, and for no other.
+    @Test func aDeveloperRootAnswersForItsOwnHostOnly() async throws {
+        try serve()
+        let stored = try credential()
+        let otherRoot = try #require(Data(base64Encoded: IssuerX509VerifierTests.root))
+        func registry(_ issuer: String) -> DeveloperIssuerRegistry {
+            DeveloperIssuerRegistry([DeveloperIssuer(id: UUID(), issuer: issuer, rootDER: root, addedAt: .now)])
+        }
+        // The build pins another root; only the developer entry for this host makes the request trusted.
+        let own = client(roots: [otherRoot], developerIssuers: registry("https://\(Self.host)"))
+        let request = try await own.preview(link: link(), credentials: [stored])
+        #expect(request.verifierHost == Self.host)
+
+        let elsewhere = client(roots: [otherRoot], developerIssuers: registry("https://other.example.com"))
+        await #expect(throws: WalletError.self) {
+            _ = try await elsewhere.preview(link: self.link(), credentials: [stored])
         }
     }
 

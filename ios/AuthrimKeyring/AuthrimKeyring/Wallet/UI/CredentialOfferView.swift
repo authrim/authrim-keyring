@@ -66,7 +66,8 @@ private struct CredentialOfferForm: View {
         Form {
             Section("Issuer") {
                 IssuerLabel(issuer: preview.issuer, displayName: preview.issuerDisplayName,
-                            trust: trust, displayDirection: preview.issuerDisplayDirection)
+                            trust: trust, displayDirection: preview.issuerDisplayDirection,
+                            isDeveloperIssuer: wallet.isDeveloperIssuer(preview.issuer))
                 if !WalletHTTP.sameOrigin(preview.authorizationServer, preview.issuer) {
                     LabeledContent("Authorization server", value: preview.authorizationServer.walletHost)
                 }

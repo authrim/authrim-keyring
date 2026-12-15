@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @Environment(WallpaperStore.self) private var wallpaper
+    @Environment(DeveloperIssuersModel.self) private var developerIssuers: DeveloperIssuersModel?
     @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
     @AppStorage(DemoMode.key) private var isDemoModeOn = false
     @AppStorage(EUDITestMode.enabledKey) private var isEUDITestModeOn = false
@@ -148,6 +149,20 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("Uses pinned certificates for the EUDI reference issuer only. The test trust policy does not verify the EUDI trusted list or certify the issuer. Certificate chains, signatures and expiry are still checked.")
+                }
+
+                if developerIssuers != nil {
+                    Section {
+                        NavigationLink {
+                            DeveloperSettingsView()
+                        } label: {
+                            Label("Developer", systemImage: "hammer")
+                        }
+                        // It changes which issuers the user's own wallet accepts.
+                        .disabled(isDemoModeOn)
+                    } footer: {
+                        Text("Add your own Authrim deployment as a credential issuer, to try Keyring with it.")
+                    }
                 }
             }
             .navigationTitle("Settings")

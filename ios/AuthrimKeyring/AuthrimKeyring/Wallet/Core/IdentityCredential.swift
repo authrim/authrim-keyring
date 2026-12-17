@@ -36,22 +36,44 @@ nonisolated enum IdentityCredential {
 
     // MARK: Replacement
 
+    /// Claims that say who the holder is. `StoredCredential.claims` is keyed by claim name (the JSON
+    /// name, never a localized label), with the disclosed value as text.
+    static let personClaims = ["email", "given_name", "family_name", "birthdate"]
+
     /// The credentials the issuer revoked when it issued `new`: older ones of the same issuer and type.
-    /// Nothing of another type or issuer, and never `new` itself.
-    static func superseded(by new: StoredCredential, in credentials: [StoredCredential]) -> [StoredCredential] {
+    /// The server keeps one identity credential per user, and the credential has no `sub`, so another
+    /// person's credential on this device must stay. An old one counts as the same person only when
+    /// it and `new` share at least one of `personClaims` and agree on every one both carry.
+    /// Nothing of another type or issuer, never `new` itself, and never an id in `batch`.
+    static func superseded(
+        by new: StoredCredential, in credentials: [StoredCredential], excluding batch: Set<UUID> = []
+    ) -> [StoredCredential] {
         guard new.vct == vct else { return [] }
         return credentials.filter {
-            $0.id != new.id && $0.issuer == new.issuer && $0.vct == vct && $0.issuedAt <= new.issuedAt
+            $0.id != new.id && !batch.contains($0.id) && $0.issuer == new.issuer && $0.vct == vct
+                && $0.issuedAt <= new.issuedAt && isSamePerson($0, new)
         }
+    }
+
+    static func isSamePerson(_ old: StoredCredential, _ new: StoredCredential) -> Bool {
+        var shared = 0
+        for name in personClaims {
+            guard let a = old.claims[name], let b = new.claims[name] else { continue }
+            guard a == b else { return false }
+            shared += 1
+        }
+        return shared > 0
     }
 
     /// Removes what `new` replaces. A failure leaves the old credential (the issuance has succeeded
     /// either way). The store keeps a holder key that another credential, `new` included, still uses.
     @discardableResult
-    static func removeSuperseded(by new: StoredCredential, from store: any CredentialStore) -> Int {
+    static func removeSuperseded(
+        by new: StoredCredential, from store: any CredentialStore, excluding batch: Set<UUID> = []
+    ) -> Int {
         guard let stored = try? store.loadAll() else { return 0 }
         var removed = 0
-        for old in superseded(by: new, in: stored) where (try? store.delete(old)) != nil { removed += 1 }
+        for old in superseded(by: new, in: stored, excluding: batch) where (try? store.delete(old)) != nil { removed += 1 }
         return removed
     }
 

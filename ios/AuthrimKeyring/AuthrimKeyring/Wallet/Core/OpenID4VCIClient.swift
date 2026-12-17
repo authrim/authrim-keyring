@@ -96,6 +96,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 try await issuerCertificateTrustSource.prepare(issuer: verified.issuer, vct: configuration.vct)
             }
         }
+        // The wallet-initiated entry asks for the identity credential only: an issuer whose metadata
+        // maps that id to another type (the admin one) gets nothing through it.
+        if IdentityCredential.isWalletInitiated(offer: offer),
+           !verified.configurations.allSatisfy({ $0.vct == IdentityCredential.vct }) {
+            throw WalletError.invalidIssuer("The issuer's identity credential is not the expected type.")
+        }
         let requirement = parsed.transactionCode.map { code in
             TransactionCodeRequirement(
                 length: code.length.flatMap { (1...64).contains($0) ? $0 : nil },
@@ -284,30 +290,36 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                     additionalKey = nil
                 } catch {
                     if let additionalKey, !additionalKey.reused { deleteKey(additionalKey.tag) }
-                    await dropOffer(preview.id, pending)
+                    let kept = await dropOffer(preview.id, pending)
                     if !issued.isEmpty {
                         throw PartialIssuanceError(
                             saved: issued, failedCredentialName: configuration.name, reason: Self.cause(of: error))
                     }
                     // A refusal the issuer explained is reported as it is, not as a spent offer.
-                    if let refusal = error as? WalletError, refusal.isIssuerDecision { throw refusal }
+                    // Only when the offer is kept, so "Try Again" finds its preview.
+                    if kept, let refusal = error as? WalletError, refusal.isIssuerDecision { throw refusal }
                     throw WalletError.offerConsumed(Self.cause(of: error))
                 }
             }
         }
         await sessions.remove(preview.id)
         // The issuer revokes an earlier identity credential of this person when it issues a new one.
-        for credential in issued { IdentityCredential.removeSuperseded(by: credential, from: store) }
+        // Credentials issued together never replace each other.
+        let batch = Set(issued.map(\.id))
+        for credential in issued { IdentityCredential.removeSuperseded(by: credential, from: store, excluding: batch) }
         return issued
     }
 
     /// Forgets an offer after a failure that used up its grant. One without a single-use grant stays.
-    private func dropOffer(_ id: UUID, _ pending: PendingOffer) async {
+    /// Returns whether the offer was kept.
+    @discardableResult
+    private func dropOffer(_ id: UUID, _ pending: PendingOffer) async -> Bool {
         if pending.grant.allowsFreshAuthorization {
             await sessions.release(id)
-        } else {
-            await sessions.remove(id)
+            return true
         }
+        await sessions.remove(id)
+        return false
     }
 
     /// Nonce, proof, credential, verification and storage, after the token step.
@@ -849,7 +861,8 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         }
         var response = try await sendCredentialRequest()
         // 424 `temporarily_unavailable` decided nothing: the same token and proof may be sent again.
-        for _ in 0..<2 where IssuerErrorResponse.isRetryable(response) {
+        // Only for the identity credential, whose server leaves the token usable after a 424.
+        for _ in 0..<2 where configuration.vct == IdentityCredential.vct && IssuerErrorResponse.isRetryable(response) {
             try await Task.sleep(for: credentialRetryDelay)
             await authorization.dpop?.remember(response.dpopNonce, from: issuer.credentialEndpoint, role: .resourceServer)
             response = try await sendCredentialRequest()

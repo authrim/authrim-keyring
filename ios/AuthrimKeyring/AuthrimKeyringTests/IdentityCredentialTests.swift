@@ -84,20 +84,48 @@ struct IdentityCredentialTests {
     // MARK: Replacement
 
     @Test func replacesOnlyOlderIdentityCredentialsOfTheSameIssuer() {
-        let new = Self.stored(issuedAt: Date(timeIntervalSince1970: 2_000))
-        let old = Self.stored()
-        let otherIssuer = Self.stored(issuer: URL(string: "https://other.example.com")!)
-        let otherType = Self.stored(vct: AuthrimCATrustSource.adminVCT)
-        let newer = Self.stored(issuedAt: Date(timeIntervalSince1970: 3_000))
+        let mine = ["email": "a@example.com"]
+        let new = Self.stored(issuedAt: Date(timeIntervalSince1970: 2_000), claims: mine)
+        let old = Self.stored(claims: mine)
+        let otherIssuer = Self.stored(issuer: URL(string: "https://other.example.com")!, claims: mine)
+        let otherType = Self.stored(vct: AuthrimCATrustSource.adminVCT, claims: mine)
+        let newer = Self.stored(issuedAt: Date(timeIntervalSince1970: 3_000), claims: mine)
         let found = IdentityCredential.superseded(by: new, in: [new, old, otherIssuer, otherType, newer])
         #expect(found.map(\.id) == [old.id])
         #expect(IdentityCredential.superseded(by: otherType, in: [old, new]).isEmpty)
     }
 
+    @Test func onlyTheSamePersonIsReplaced() {
+        let new = Self.stored(issuedAt: Date(timeIntervalSince1970: 2_000), claims: [
+            "email": "a@example.com", "given_name": "Taro", "family_name": "Yamada"])
+        func old(_ claims: [String: String]) -> StoredCredential { Self.stored(claims: claims) }
+        let sameEmailOnly = old(["email": "a@example.com"])
+        let sameNameNoEmail = old(["given_name": "Taro", "family_name": "Yamada", "birthdate": "1990-05-17"])
+        let otherEmail = old(["email": "b@example.com", "given_name": "Taro"])
+        let sameEmailOtherName = old(["email": "a@example.com", "given_name": "Hanako"])
+        let nothingShared = old(["birthdate": "1990-05-17"])
+        let noClaims = old([:])
+        let all = [sameEmailOnly, sameNameNoEmail, otherEmail, sameEmailOtherName, nothingShared, noClaims]
+        #expect(Set(IdentityCredential.superseded(by: new, in: all).map(\.id)) == [sameEmailOnly.id, sameNameNoEmail.id])
+    }
+
+    @Test func credentialsIssuedTogetherNeverReplaceEachOther() {
+        let at = Date(timeIntervalSince1970: 2_000)
+        let first = Self.stored(issuedAt: at, claims: ["email": "a@example.com"])
+        let second = Self.stored(issuedAt: at, claims: ["email": "a@example.com"])
+        #expect(IdentityCredential.superseded(by: second, in: [first, second]).map(\.id) == [first.id])
+        #expect(IdentityCredential.superseded(by: second, in: [first, second], excluding: [first.id, second.id]).isEmpty)
+        let store = FlakyDeleteStore()
+        store.items = [first, second]
+        #expect(IdentityCredential.removeSuperseded(by: second, from: store, excluding: [first.id, second.id]) == 0)
+        #expect(store.items.count == 2)
+    }
+
     @Test func aFailedRemovalIsNotAnError() throws {
         let store = FlakyDeleteStore()
-        let old = Self.stored(), other = Self.stored(vct: AuthrimCATrustSource.adminVCT)
-        let new = Self.stored(issuedAt: Date(timeIntervalSince1970: 2_000))
+        let mine = ["email": "a@example.com"]
+        let old = Self.stored(claims: mine), other = Self.stored(vct: AuthrimCATrustSource.adminVCT, claims: mine)
+        let new = Self.stored(issuedAt: Date(timeIntervalSince1970: 2_000), claims: mine)
         store.items = [old, other, new]
         store.failing = [old.id]
         #expect(IdentityCredential.removeSuperseded(by: new, from: store) == 0)

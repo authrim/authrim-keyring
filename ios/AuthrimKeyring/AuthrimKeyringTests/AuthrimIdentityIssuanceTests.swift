@@ -93,14 +93,15 @@ struct AuthrimIdentityIssuanceTests {
     /// The server. `listed: false` leaves the configuration out, as a tenant that did not enable it does.
     /// `credential` answers the n-th (1-based) credential request, or nil for the normal credential.
     private func stubServer(
-        listed: Bool = true, claims: [(String, String)] = AuthrimIdentityIssuanceTests.claims,
+        listed: Bool = true, configurationID: String = "AuthrimIdentityCredential",
+        vct: String = AuthrimCATrustSource.identityVCT, claims: [(String, String)] = AuthrimIdentityIssuanceTests.claims,
         par: StubURLProtocol.Reply? = nil, credential: ((Int) -> StubURLProtocol.Reply?)? = nil
     ) throws {
         let base = Self.base
         var metadata = TestIssuer.issuerMetadata(servers: [base])
         let names: [(String, String)] = [("given_name", "Given Name"), ("family_name", "Family Name"), ("email", "Email"), ("birthdate", "Date of Birth")]
         let configuration: [String: Any] = [
-            "format": "dc+sd-jwt", "scope": "authrim_identity_credential", "vct": AuthrimCATrustSource.identityVCT,
+            "format": "dc+sd-jwt", "scope": "authrim_identity_credential", "vct": vct,
             "cryptographic_binding_methods_supported": ["jwk"], "credential_signing_alg_values_supported": ["ES256"],
             "proof_types_supported": ["jwt": [
                 "proof_signing_alg_values_supported": ["ES256"],
@@ -111,7 +112,7 @@ struct AuthrimIdentityIssuanceTests {
                 "claims": names.map { ["path": [$0.0], "display": [["name": $0.1, "locale": "en"]]] },
             ],
         ]
-        metadata["credential_configurations_supported"] = listed ? ["AuthrimIdentityCredential": configuration] : [String: Any]()
+        metadata["credential_configurations_supported"] = listed ? [configurationID: configuration] : [String: Any]()
         StubURLProtocol.on("GET", base + "/.well-known/openid-credential-issuer", json: metadata)
         StubURLProtocol.on("GET", base + "/.well-known/oauth-authorization-server", json: [
             "issuer": base, "token_endpoint": base + "/token", "authorization_endpoint": base + "/authorize",
@@ -184,9 +185,10 @@ struct AuthrimIdentityIssuanceTests {
     }
 
     private func old(issuedAt: TimeInterval = -86_400, vct: String = AuthrimCATrustSource.identityVCT,
-                     issuer: String = TestIssuer.base) -> StoredCredential {
+                     issuer: String = TestIssuer.base, email: String = "taro@example.com") -> StoredCredential {
         IdentityCredentialTests.stored(
-            vct: vct, issuer: URL(string: issuer)!, issuedAt: Date().addingTimeInterval(issuedAt), keyTag: "old-" + UUID().uuidString)
+            vct: vct, issuer: URL(string: issuer)!, issuedAt: Date().addingTimeInterval(issuedAt),
+            keyTag: "old-" + UUID().uuidString, claims: ["email": email])
     }
 
     // MARK: Issuance
@@ -266,6 +268,61 @@ struct AuthrimIdentityIssuanceTests {
         #expect(!preview.renewsCredential)
         let stored = try await h.client.issue(preview, transactionCode: nil)
         #expect(stored.keyTag != signer.tag && h.signers.value.count == 1)
+    }
+
+
+    private func offer(_ id: String, state: String? = nil) throws -> String {
+        var grant: [String: Any] = [:]
+        if let state { grant["issuer_state"] = state }
+        let object: [String: Any] = ["credential_issuer": Self.base, "credential_configuration_ids": [id],
+                                     "grants": ["authorization_code": grant]]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        return "haip-vci://?credential_offer=" + json.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+    }
+
+    @Test @MainActor func anotherPersonsIdentityCredentialIsKept() async throws {
+        try stubServer()
+        let store = MemoryStore()
+        let samePerson = old(), someoneElse = old(email: "hanako@example.com")
+        store.items = [samePerson, someoneElse]
+        let h = try harness(store: store)
+        let stored = try await h.client.issue(try await h.client.preview(offer: h.offer), transactionCode: nil)
+        #expect(Set(store.items.map(\.id)) == [someoneElse.id, stored.id])
+    }
+
+    @Test @MainActor func aRefusalOfAnOfferWithASingleUseGrantIsASpentOffer() async throws {
+        try stubServer(credential: { _ in Self.refusal(400, "invalid_credential_request", "claims_changed") })
+        let h = try harness()
+        let preview = try await h.client.preview(offer: try offer("AuthrimIdentityCredential", state: "S"))
+        await #expect(throws: WalletError.self) { _ = try await h.client.issue(preview, transactionCode: nil) }
+        do { _ = try await h.client.issue(preview, transactionCode: nil) } catch let error as WalletError {
+            // The pending offer is gone, as before.
+            #expect(error == .invalidIssuer("This offer is no longer available. Scan it again."))
+        }
+        // The first failure was reported as a consumed offer, not as the issuer's refusal.
+        StubURLProtocol.reset()
+        try stubServer(credential: { _ in Self.refusal(400, "invalid_credential_request", "claims_changed") })
+        let h2 = try harness()
+        let preview2 = try await h2.client.preview(offer: try offer("AuthrimIdentityCredential", state: "S"))
+        do { _ = try await h2.client.issue(preview2, transactionCode: nil); Issue.record("no error") } catch let error as WalletError {
+            if case .offerConsumed = error {} else { Issue.record("got \(error)") }
+        }
+    }
+
+    @Test @MainActor func theSameTokenRetryIsForTheIdentityCredentialOnly() async throws {
+        try stubServer(configurationID: "other", vct: AuthrimCATrustSource.adminVCT,
+                       credential: { _ in Self.refusal(424, "temporarily_unavailable") })
+        let h = try harness()
+        let preview = try await h.client.preview(offer: try offer("other"))
+        await #expect(throws: WalletError.issuerUnavailable) { _ = try await h.client.issue(preview, transactionCode: nil) }
+        #expect(StubURLProtocol.requests(to: Self.credentialURL).count == 1)
+    }
+
+    @Test @MainActor func theWalletInitiatedEntryRefusesAnotherTypeBeforeAuthorizing() async throws {
+        try stubServer(vct: AuthrimCATrustSource.adminVCT)
+        let h = try harness()
+        await #expect(throws: WalletError.self) { _ = try await h.client.preview(offer: h.offer) }
+        #expect(StubURLProtocol.requests(to: Self.base + "/par").isEmpty && h.browser.opened == 0)
     }
 
     // MARK: Refusals

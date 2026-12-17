@@ -109,7 +109,8 @@ nonisolated enum PresentationRequestValidator {
 
     /// Checks the signed request object's payload. The signature is checked by the caller.
     static func validate(
-        payload: [String: Any], link: PresentationLink, credentials: [StoredCredential], now: Date
+        payload: [String: Any], link: PresentationLink, credentials: [StoredCredential], now: Date,
+        adminVCTs: Set<String> = [AuthrimCATrustSource.adminVCT]
     ) throws -> PresentationRequest {
         guard let did = did(fromClientID: link.clientID), let host = DIDWeb.host(of: did) else {
             throw WalletError.untrustedVerifier("Only requests from an Authrim issuer are answered.")
@@ -145,7 +146,7 @@ nonisolated enum PresentationRequestValidator {
 
         // The credentials this issuer gave this device, for the requested type.
         let matching = credentials
-            .filter { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && vctValues.contains($0.vct) }
+            .filter { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && vctValues.contains($0.vct) && adminVCTs.contains($0.vct) }
             .filter { $0.expiresAt.map { $0 > now } ?? true }
         let candidates = preferred(matching, for: purpose)
         guard let credential = candidates.first else { throw WalletError.noMatchingCredential }

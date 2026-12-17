@@ -33,9 +33,11 @@ nonisolated final class OpenID4VPClient: PresentationService {
         guard let did = PresentationRequestValidator.did(fromClientID: link.clientID) else {
             throw WalletError.untrustedVerifier("Only requests from an Authrim issuer are answered.")
         }
-        // Nothing is fetched from a host this device holds no credential from.
+        // Nothing is fetched from a host this device holds no admin credential from.
         guard let host = DIDWeb.host(of: did),
-              credentials.contains(where: { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil }),
+              credentials.contains(where: {
+                  $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && $0.vct == AuthrimCATrustSource.adminVCT
+              }),
               link.requestURI.host?.lowercased() == host, link.requestURI.port == nil
         else { throw WalletError.untrustedVerifier("This server did not issue a credential on this device.") }
 

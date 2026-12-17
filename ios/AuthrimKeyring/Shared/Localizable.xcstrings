@@ -4952,6 +4952,84 @@
           }
         }
       }
+    },
+    "This Issuer Does Not Offer This Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元はこの資格情報を提供していません" } } }
+    },
+    "The Issuer Is Temporarily Unavailable" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が一時的に利用できません" } } }
+    },
+    "Your Details Changed" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "登録情報が変更されました" } } }
+    },
+    "This Credential Cannot Be Issued to You" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この資格情報は発行できません" } } }
+    },
+    "This iPhone’s Key Storage Is Not Accepted" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このiPhoneの鍵の保管方法は受け付けられません" } } }
+    },
+    "The Issuer Did Not Accept the Key Proof" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が鍵の証明を受け付けませんでした" } } }
+    },
+    "This issuer does not offer this credential right now. Its organization may not have turned it on. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は現在この資格情報を提供していません。組織側で有効にしていない可能性があります。発行元に連絡してください。" } } }
+    },
+    "The issuer could not complete the request just now. Nothing was saved. Try again in a little while." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が今は処理を完了できませんでした。何も保存されていません。しばらくしてからもう一度お試しください。" } } }
+    },
+    "The details in your account changed after you agreed to share them. Nothing was saved. Start again to review the current details." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "共有に同意したあとでアカウントの情報が変更されました。何も保存されていません。最初からやり直して、最新の情報を確認してください。" } } }
+    },
+    "Your account cannot receive this credential right now. Nothing was saved. Contact the issuer to find out why." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "お使いのアカウントは今この資格情報を受け取れません。何も保存されていません。理由は発行元に問い合わせてください。" } } }
+    },
+    "The issuer requires the key to be stored more securely than this iPhone can provide. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元は、このiPhoneが提供できるより安全な鍵の保管を求めています。何も保存されていません。" } } }
+    },
+    "The issuer did not accept the proof made with this iPhone’s key. Nothing was saved. Try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が、このiPhoneの鍵で作成した証明を受け付けませんでした。何も保存されていません。もう一度お試しください。" } } }
+    },
+    "The Credential Could Not Be Received" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報を受け取れませんでした" } } }
+    },
+    "Sign-in or approval was not completed. Nothing was saved. You can try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "サインインまたは承認が完了しませんでした。何も保存されていません。もう一度お試しください。" } } }
+    },
+    "This issuer requires key attestation that Keyring cannot provide yet. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringがまだ提供できない鍵の証明を求めています。何も保存されていません。" } } }
+    },
+    "This issuer requires credential encryption that Keyring cannot provide yet. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringがまだ提供できない資格情報の暗号化を求めています。何も保存されていません。" } } }
+    },
+    "This issuer requires a trusted certificate provider that Keyring does not have. Nothing was saved. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringにない信頼できる証明書の提供元を求めています。何も保存されていません。発行元に連絡してください。" } } }
+    },
+    "The issuer’s information is inconsistent, so Keyring stopped. Nothing was saved. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元の情報に矛盾があるため、Keyringは処理を中止しました。何も保存されていません。発行元に連絡してください。" } } }
+    },
+    "The issuer finished signing you in but did not complete the credential. Nothing was saved. Start again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元でのサインインは完了しましたが、資格情報は完成しませんでした。何も保存されていません。最初からやり直してください。" } } }
+    },
+    "The issued credential failed verification, so it was not saved. Try again, or contact the issuer if it keeps happening." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行された資格情報の検証に失敗したため、保存しませんでした。もう一度お試しください。繰り返し起きる場合は発行元に連絡してください。" } } }
+    },
+    "The credential could not be saved on this iPhone. Try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このiPhoneに資格情報を保存できませんでした。もう一度お試しください。" } } }
+    },
+    "Getting this credential again from the same issuer replaces this one." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "同じ発行元からこの資格情報をもう一度受け取ると、この資格情報は置き換えられます。" } } }
+    },
+    "Get an Identity Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "本人確認の資格情報を取得" } } }
+    },
+    "Identity Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "本人確認の資格情報" } } }
+    },
+    "Added in Developer Settings" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "開発者設定で追加" } } }
+    },
+    "You sign in at the issuer and approve which details are shared. Getting a new one replaces the identity credential you already have from the same issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元でサインインし、共有する情報を承認します。新しく取得すると、同じ発行元から取得済みの本人確認の資格情報は置き換えられます。" } } }
     }
   },
   "version" : "1.1"

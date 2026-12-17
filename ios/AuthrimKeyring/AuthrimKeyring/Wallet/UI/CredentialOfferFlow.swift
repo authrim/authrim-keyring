@@ -15,6 +15,8 @@ final class CredentialOfferFlow {
     }
 
     let offer: String
+    /// Started from the wallet (`IdentityCredential.offer`), not from a link or a QR code.
+    let isWalletInitiated: Bool
     private(set) var phase = Phase.loading
     var transactionCode = ""
     var selectedConfigurationIds: Set<String> = []
@@ -22,6 +24,7 @@ final class CredentialOfferFlow {
 
     init(offer: String) {
         self.offer = offer
+        isWalletInitiated = IdentityCredential.isWalletInitiated(offer: offer)
     }
 
     var isBusy: Bool {

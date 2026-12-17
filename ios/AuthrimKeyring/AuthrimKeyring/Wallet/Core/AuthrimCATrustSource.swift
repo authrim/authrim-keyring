@@ -10,13 +10,17 @@ import Foundation
 nonisolated struct AuthrimCATrustSource: IssuerCertificateTrustSource {
     /// The administrator credential type of Authrim.
     static let adminVCT = "https://authrim.com/credentials/admin/v1"
+    /// The end-user identity credential type of Authrim. Trusted for its signature only: it is never
+    /// an administrator credential (see `adminVCT`, the only type sign-in and presentation accept).
+    static let identityVCT = "https://authrim.com/credentials/identity/v1"
 
     let roots: [Data]
     let vcts: Set<String>
     let developerIssuers: DeveloperIssuerRegistry?
 
     init(
-        roots: [Data], vcts: Set<String> = [AuthrimCATrustSource.adminVCT],
+        roots: [Data],
+        vcts: Set<String> = [AuthrimCATrustSource.adminVCT, AuthrimCATrustSource.identityVCT],
         developerIssuers: DeveloperIssuerRegistry? = nil
     ) {
         self.roots = roots

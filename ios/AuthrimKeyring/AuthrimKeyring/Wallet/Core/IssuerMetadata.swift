@@ -222,6 +222,10 @@ nonisolated enum IssuerMetadata {
         // unsupported holder proof and then redeem the code for only the other types.
         if requiresUnsupportedKeyAttestation { throw WalletError.unsupportedKeyAttestation }
         guard let configuration = supported.first else {
+            // The issuer does not list any of them (a tenant lists a credential only when it enabled it).
+            if !offer.configurationIds.contains(where: { configurations[$0] != nil }) {
+                throw WalletError.credentialNotOffered
+            }
             throw WalletError.invalidIssuer("The offered credential is not one this wallet supports.")
         }
         if isAuthorizationCode {

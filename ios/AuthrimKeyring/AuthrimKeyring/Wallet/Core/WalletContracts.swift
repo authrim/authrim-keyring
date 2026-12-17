@@ -146,6 +146,26 @@ enum WalletError: Error, Equatable, Sendable {
     case noMatchingCredential
     /// The verifier refused the answer (e.g. a wrong number); a new request is needed.
     case presentationRefused(String?)
+    /// The issuer does not offer the requested credential (not listed in its metadata, or its
+    /// authorization server refuses the scope), for example because the tenant has not enabled it.
+    case credentialNotOffered
+    /// The issuer could not decide right now (HTTP 503/424 `temporarily_unavailable`). Try again later.
+    case issuerUnavailable
+    /// The credential endpoint refused the request for a stated reason.
+    case credentialRefused(CredentialRefusal)
+}
+
+/// Why the credential endpoint refused a request (OpenID4VCI 1.0 section 8.3.1.2 and the Authrim
+/// end-user credential descriptions).
+nonisolated enum CredentialRefusal: Sendable, Equatable {
+    /// The profile changed after the person agreed to share it; starting again shows the new data.
+    case claimsChanged
+    /// The account cannot receive this credential (for example it has nothing to put in it).
+    case notEligible
+    /// The key on this device is not stored securely enough for this issuer.
+    case keyStorageInsufficient
+    /// The issuer did not accept the proof of key possession.
+    case invalidProof
 }
 
 /// Runs the issuance protocol. Implemented by `OpenID4VCIClient`; the UI only sees this.

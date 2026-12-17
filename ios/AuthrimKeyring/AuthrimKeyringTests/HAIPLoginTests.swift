@@ -234,6 +234,38 @@ struct HAIPLoginTests {
         #expect(StubURLProtocol.requests(to: Self.requestURL).isEmpty)
     }
 
+    /// Holding the identity credential of the same host never makes an admin sign-in possible.
+    @Test func anIdentityCredentialIsNeverUsedForAnAdminSignIn() async throws {
+        let admin = AuthrimCATrustSource.adminVCT, identity = AuthrimCATrustSource.identityVCT
+        let identityOnly = try credential(vct: identity)
+        // The build's own configuration: only the admin type.
+        func production() -> HAIPLoginClient {
+            let holder = holder
+            return HAIPLoginClient(
+                roots: [root], http: WalletHTTP(protocolClasses: [StubURLProtocol.self]),
+                sign: { _, message, _ in try holder.sign(message) })
+        }
+        try serve(["dcql_query": dcql(extra: ["meta": ["vct_values": [identity]]])])
+        await #expect(throws: WalletError.untrustedVerifier("This server did not issue a credential on this device.")) {
+            _ = try await production().preview(link: self.link(), credentials: [identityOnly])
+        }
+        #expect(StubURLProtocol.requests(to: Self.requestURL).isEmpty)
+
+        // A request naming both types is answered with the admin credential, never the identity one.
+        StubURLProtocol.reset()
+        try serve(["dcql_query": dcql(extra: ["meta": ["vct_values": [identity, admin]]])])
+        let adminCredential = try credential(vct: admin)
+        let request = try await production().preview(link: link(), credentials: [identityOnly, adminCredential])
+        #expect(request.credential.id == adminCredential.id && request.candidates.map(\.vct) == [admin])
+
+        // The same request naming only the identity type finds nothing to answer with.
+        StubURLProtocol.reset()
+        try serve(["dcql_query": dcql(extra: ["meta": ["vct_values": [identity]]])])
+        await #expect(throws: WalletError.noMatchingCredential) {
+            _ = try await production().preview(link: self.link(), credentials: [identityOnly, adminCredential])
+        }
+    }
+
     @Test func fetchesNothingFromAHostThatIssuedNoCredential() async throws {
         try serve()
         let elsewhere = StoredCredential(

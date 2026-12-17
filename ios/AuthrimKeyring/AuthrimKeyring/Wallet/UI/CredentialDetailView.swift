@@ -37,7 +37,8 @@ struct CredentialDetailView: View {
                     ForEach(rows) { claim in
                         VStack(alignment: .leading, spacing: 3) {
                             LabeledContent(claim.direction.isolate(claim.label),
-                                           value: CredentialTextDirection.auto.isolate(claim.value))
+                                           value: CredentialTextDirection.auto.isolate(
+                                            credential.displayValue(claimID: claim.id, value: claim.value)))
                             if let description = claim.description {
                                 Text(claim.direction.isolate(description))
                                     .font(.caption)
@@ -47,7 +48,7 @@ struct CredentialDetailView: View {
                     }
                 } else {
                     ForEach(credential.sortedClaims, id: \.name) { claim in
-                        LabeledContent(claim.name, value: claim.value)
+                        LabeledContent(claim.name, value: credential.displayValue(claimID: "raw:" + claim.name, value: claim.value))
                     }
                 }
             }
@@ -65,17 +66,20 @@ struct CredentialDetailView: View {
                     }
                 }
             }
-            Section {
-                ConfirmationCodeText(code: credential.confirmationCode, font: .system(.title, design: .monospaced, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                if credential.confirmedAt == nil {
-                    Button("Codes Match") { wallet.confirm(credential) }
+            // An identity credential is not tied to an admin console, so there is nothing to compare.
+            if !credential.isIdentityCredential {
+                Section {
+                    ConfirmationCodeText(code: credential.confirmationCode, font: .system(.title, design: .monospaced, weight: .semibold))
                         .frame(maxWidth: .infinity)
+                    if credential.confirmedAt == nil {
+                        Button("Codes Match") { wallet.confirm(credential) }
+                            .frame(maxWidth: .infinity)
+                    }
+                } header: {
+                    Text("Confirmation Code")
+                } footer: {
+                    Text("If your issuer shows a confirmation code, compare it with this code before tapping Codes Match.")
                 }
-            } header: {
-                Text("Confirmation Code")
-            } footer: {
-                Text("If your issuer shows a confirmation code, compare it with this code before tapping Codes Match.")
             }
             Section {
                 Button("Remove from Keyring", role: .destructive) { isConfirmingRemoval = true }

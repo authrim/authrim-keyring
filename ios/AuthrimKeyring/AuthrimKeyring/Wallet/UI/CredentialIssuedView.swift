@@ -20,7 +20,9 @@ struct CredentialIssuedView: View {
 
     var body: some View {
         Group {
-            if credentials.count == 1 && partialFailure == nil {
+            if credentials.count == 1 && partialFailure == nil && credential.isIdentityCredential {
+                IdentityCredentialReceipt(credential: credential, onDone: onDone)
+            } else if credentials.count == 1 && partialFailure == nil {
                 singleReceipt
             } else {
                 multipleReceipt
@@ -158,19 +160,21 @@ struct CredentialIssuedView: View {
 /// A failed step: what happened and whether trying again can help.
 struct CredentialFailureView: View {
     let error: WalletError
+    /// The person asked for the credential from the wallet, so there was no offer or one-time code.
+    var walletInitiated = false
     let onRetry: () -> Void
     let onClose: () -> Void
 
     var body: some View {
         ContentUnavailableView {
             Label {
-                Text(error.title)
+                Text(error.title(walletInitiated: walletInitiated))
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
             }
         } description: {
             VStack(spacing: 8) {
-                Text(error.message)
+                Text(error.message(walletInitiated: walletInitiated))
                 if let detail = error.detail {
                     Text(detail)
                         .font(.caption)
@@ -178,7 +182,7 @@ struct CredentialFailureView: View {
                 }
             }
         } actions: {
-            if error.canRetry {
+            if error.canRetry(walletInitiated: walletInitiated) {
                 Button("Try Again", action: onRetry)
                     .buttonStyle(.borderedProminent)
             }

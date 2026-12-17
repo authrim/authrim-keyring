@@ -169,9 +169,12 @@ nonisolated enum AuthorizationCodeFlow {
             throw WalletError.invalidIssuer("The authorization response has the wrong state or issuer.")
         }
         if items.contains(where: { $0.name == "error" }) {
-            guard one("error") != nil else {
+            guard let error = one("error") else {
                 throw WalletError.invalidIssuer("The authorization response is malformed.")
             }
+            // The issuer could not finish (for example the consent screen could not be prepared):
+            // that is not the person saying no.
+            if error == "server_error" || error == "temporarily_unavailable" { throw WalletError.issuerUnavailable }
             throw WalletError.authorizationDenied
         }
         guard let code = one("code"), !code.isEmpty, code.utf8.count <= 8 * 1024,

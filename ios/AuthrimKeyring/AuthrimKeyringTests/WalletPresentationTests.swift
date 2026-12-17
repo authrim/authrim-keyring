@@ -109,6 +109,38 @@ struct WalletPresentationTests {
         #expect(request.credential.vct == Self.vct)
     }
 
+    /// The identity credential of the same host is not an admin credential: it is never selected, and
+    /// it does not even let the wallet fetch an admin request.
+    @Test func anIdentityCredentialIsNeverPresentedAsAnAdminCredential() async throws {
+        let identityVCT = AuthrimCATrustSource.identityVCT
+        var identity = credential
+        identity = StoredCredential(
+            id: UUID(), issuer: identity.issuer, issuerDisplayName: nil, credentialConfigurationId: "AuthrimIdentityCredential",
+            vct: identityVCT, credentialName: "Identity", claims: [:], issuedAt: now, expiresAt: now.addingTimeInterval(86_400),
+            keyTag: "identity-key", confirmationCode: "WXYZ-1234", sdJwt: Self.issuerJWT + "~")
+        let both = payload { $0["dcql_query"] = ["credentials": [[
+            "id": "admin", "format": "dc+sd-jwt", "meta": ["vct_values": [identityVCT, Self.vct]],
+            "claims": [["path": ["sub"]], ["path": ["tenant_id"]]],
+        ]]] }
+        stub(requestObject: try requestObject(both))
+        // Alone, it passes no gate: nothing is fetched.
+        await #expect(throws: WalletError.untrustedVerifier("This server did not issue a credential on this device.")) {
+            _ = try await self.client().preview(link: Self.link, credentials: [identity])
+        }
+        #expect(StubURLProtocol.requests(to: Self.requestURL).isEmpty)
+        // Beside an admin credential, the admin credential answers.
+        let request = try await client().preview(link: Self.link, credentials: [identity, credential])
+        #expect(request.credential.vct == Self.vct && request.candidates.allSatisfy { $0.vct == Self.vct })
+        // Only the identity type requested: no match.
+        stub(requestObject: try requestObject(payload { $0["dcql_query"] = ["credentials": [[
+            "id": "admin", "format": "dc+sd-jwt", "meta": ["vct_values": [identityVCT]],
+            "claims": [["path": ["sub"]]],
+        ]]] }))
+        await #expect(throws: WalletError.noMatchingCredential) {
+            _ = try await self.client().preview(link: Self.link, credentials: [identity, self.credential])
+        }
+    }
+
     @Test(arguments: [
         (#"{"type":"authrim_admin_step_up","credential_ids":["admin"],"purpose":"enroll","mode":"recovery"}"#, true),
         (#"{"type":"authrim_admin_step_up","credential_ids":["admin"],"purpose":"enroll"}"#, false),

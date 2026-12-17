@@ -66,7 +66,9 @@ nonisolated enum HolderKeyRenewal {
     static func renewable(
         from credentials: [StoredCredential], issuer: URL, vct: String, hints: Set<String>
     ) -> StoredCredential? {
-        guard !hints.isEmpty else { return nil }
+        // The identity credential has no administrator and no second factor: an offer link never
+        // makes it reuse a key (and `isSameAdministrator` could not hold without a `sub`).
+        guard !hints.isEmpty, vct != AuthrimCATrustSource.identityVCT else { return nil }
         return credentials
             .filter { $0.issuer == issuer && $0.vct == vct }
             .sorted { $0.issuedAt > $1.issuedAt }

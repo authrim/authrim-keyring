@@ -48,7 +48,7 @@ struct CredentialOfferView: View {
         case .issued(let credentials, let partialFailure):
             CredentialIssuedView(credentials: credentials, partialFailure: partialFailure, onDone: onClose)
         case .failed(let error, _):
-            CredentialFailureView(error: error, onRetry: { Task { await flow.retry(using: wallet) } }, onClose: onClose)
+            CredentialFailureView(error: error, walletInitiated: flow.isWalletInitiated, onRetry: { Task { await flow.retry(using: wallet) } }, onClose: onClose)
         }
     }
 }

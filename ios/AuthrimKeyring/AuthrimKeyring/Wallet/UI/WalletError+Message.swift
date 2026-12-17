@@ -24,6 +24,15 @@ extension WalletError {
         case .invalidRequest: "The Request Cannot Be Answered"
         case .noMatchingCredential: "No Admin Credential for This Request"
         case .presentationRefused: "The Admin Console Did Not Accept the Answer"
+        case .credentialNotOffered: "This Issuer Does Not Offer This Credential"
+        case .issuerUnavailable: "The Issuer Is Temporarily Unavailable"
+        case .credentialRefused(let refusal):
+            switch refusal {
+            case .claimsChanged: "Your Details Changed"
+            case .notEligible: "This Credential Cannot Be Issued to You"
+            case .keyStorageInsufficient: "This iPhone’s Key Storage Is Not Accepted"
+            case .invalidProof: "The Issuer Did Not Accept the Key Proof"
+            }
         }
     }
 
@@ -69,6 +78,21 @@ extension WalletError {
             "This iPhone holds no admin credential from this server. Issue one in the admin console first (My account → Authrim Keyring)."
         case .presentationRefused:
             "The number may have been wrong, or the request expired. Start again in the admin console."
+        case .credentialNotOffered:
+            "This issuer does not offer this credential right now. Its organization may not have turned it on. Contact the issuer."
+        case .issuerUnavailable:
+            "The issuer could not complete the request just now. Nothing was saved. Try again in a little while."
+        case .credentialRefused(let refusal):
+            switch refusal {
+            case .claimsChanged:
+                "The details in your account changed after you agreed to share them. Nothing was saved. Start again to review the current details."
+            case .notEligible:
+                "Your account cannot receive this credential right now. Nothing was saved. Contact the issuer to find out why."
+            case .keyStorageInsufficient:
+                "The issuer requires the key to be stored more securely than this iPhone can provide. Nothing was saved."
+            case .invalidProof:
+                "The issuer did not accept the proof made with this iPhone’s key. Nothing was saved. Try again."
+            }
         }
     }
 
@@ -90,11 +114,16 @@ extension WalletError {
     var canRetry: Bool {
         switch self {
         case .network, .outcomeUnknown, .authorizationDenied, .transactionCodeRequired,
-             .incorrectTransactionCode, .keyUnavailable, .storage: true
+             .incorrectTransactionCode, .keyUnavailable, .storage, .issuerUnavailable: true
+        case .credentialRefused(let refusal):
+            switch refusal {
+            case .claimsChanged, .invalidProof: true
+            case .notEligible, .keyStorageInsufficient: false
+            }
         case .notAnOffer, .unsupportedGrant, .unsupportedKeyAttestation, .unsupportedCredentialEncryption,
              .unsupportedIssuerCertificateTrust, .invalidIssuer, .offerRejected, .invalidCredential, .offerConsumed,
              .notAPresentationRequest, .untrustedVerifier, .invalidRequest, .noMatchingCredential,
-             .presentationRefused: false
+             .presentationRefused, .credentialNotOffered: false
         }
     }
 }

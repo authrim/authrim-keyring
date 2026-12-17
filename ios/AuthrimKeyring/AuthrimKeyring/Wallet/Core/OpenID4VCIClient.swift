@@ -18,6 +18,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
     private let issuerCertificateTrustSource: (any IssuerCertificateTrustSource)?
     private let authorizationBrowser: (any AuthorizationBrowser)?
     private let redirectURI: URL
+    private let credentialRetryDelay: Duration
     private let sessions = OfferSessions()
 
     init(
@@ -38,10 +39,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         walletAttestationProvider: (any WalletAttestationProvider)? = nil,
         issuerCertificateTrustSource: (any IssuerCertificateTrustSource)? = nil,
         authorizationBrowser: (any AuthorizationBrowser)? = nil,
-        redirectURI: URL = AuthorizationCodeFlow.redirectURI
+        redirectURI: URL = AuthorizationCodeFlow.redirectURI,
+        credentialRetryDelay: Duration = .milliseconds(700)
     ) {
         precondition(AuthorizationCodeFlow.isValidRedirect(redirectURI), "invalid wallet redirect URI")
         self.redirectURI = redirectURI
+        self.credentialRetryDelay = credentialRetryDelay
         self.http = http
         self.store = store
         self.makeKey = makeKey
@@ -232,12 +235,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 authorizationCode: authorizationCode)
         } catch WalletError.outcomeUnknown(let detail) {
             // The code may already be spent on the issuer: never exchange it again.
-            await sessions.remove(preview.id)
+            await dropOffer(preview.id, pending)
             throw WalletError.offerConsumed(detail)
         } catch WalletError.offerRejected {
             // An invalid grant means the code cannot be used again. Only a specifically
             // identified incorrect transaction code remains in the session for correction.
-            await sessions.remove(preview.id)
+            await dropOffer(preview.id, pending)
             throw WalletError.offerRejected
         } catch {
             // Incorrect transaction codes and definite pre-send failures can be retried.
@@ -253,7 +256,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 _ = try authorization.identifiers(for: configuration.id)
             }
         } catch {
-            await sessions.remove(preview.id)
+            await dropOffer(preview.id, pending)
             throw WalletError.offerConsumed(Self.cause(of: error))
         }
         var issued: [StoredCredential] = []
@@ -281,17 +284,30 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                     additionalKey = nil
                 } catch {
                     if let additionalKey, !additionalKey.reused { deleteKey(additionalKey.tag) }
-                    await sessions.remove(preview.id)
+                    await dropOffer(preview.id, pending)
                     if !issued.isEmpty {
                         throw PartialIssuanceError(
                             saved: issued, failedCredentialName: configuration.name, reason: Self.cause(of: error))
                     }
+                    // A refusal the issuer explained is reported as it is, not as a spent offer.
+                    if let refusal = error as? WalletError, refusal.isIssuerDecision { throw refusal }
                     throw WalletError.offerConsumed(Self.cause(of: error))
                 }
             }
         }
         await sessions.remove(preview.id)
+        // The issuer revokes an earlier identity credential of this person when it issues a new one.
+        for credential in issued { IdentityCredential.removeSuperseded(by: credential, from: store) }
         return issued
+    }
+
+    /// Forgets an offer after a failure that used up its grant. One without a single-use grant stays.
+    private func dropOffer(_ id: UUID, _ pending: PendingOffer) async {
+        if pending.grant.allowsFreshAuthorization {
+            await sessions.release(id)
+        } else {
+            await sessions.remove(id)
+        }
     }
 
     /// Nonce, proof, credential, verification and storage, after the token step.
@@ -594,6 +610,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             } else { break }
         }
         await dpop.remember(response.dpopNonce, from: parEndpoint, role: .authorizationServer)
+        if response.status != 201, let refusal = IssuerErrorResponse.authorization(response) { throw refusal }
         guard response.status == 201,
               let object = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any],
               let requestURI = object["request_uri"] as? String,
@@ -831,6 +848,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 origin: issuer.credentialEndpoint)
         }
         var response = try await sendCredentialRequest()
+        // 424 `temporarily_unavailable` decided nothing: the same token and proof may be sent again.
+        for _ in 0..<2 where IssuerErrorResponse.isRetryable(response) {
+            try await Task.sleep(for: credentialRetryDelay)
+            await authorization.dpop?.remember(response.dpopNonce, from: issuer.credentialEndpoint, role: .resourceServer)
+            response = try await sendCredentialRequest()
+        }
         let challenge = response.wwwAuthenticate?.lowercased() ?? ""
         if case .dpop = authorization.tokenType, response.status == 401,
            challenge.contains("dpop"), challenge.contains("use_dpop_nonce"),
@@ -845,6 +868,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             if response.status == 400, response.errorCode == "invalid_nonce" {
                 throw CredentialNonceError.rejected
             }
+            if let refusal = IssuerErrorResponse.credential(response) { throw refusal }
             let reason = response.status == 401 ? "invalid_token" : (response.errorCode ?? "HTTP \(response.status)")
             throw WalletError.network("The credential request was rejected (\(reason)).")
         }

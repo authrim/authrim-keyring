@@ -146,13 +146,26 @@ struct CredentialFaceView: View {
         return names.count == 1 ? names[0] : nil
     }
 
-    private var holder: String? { holderClaim?.value }
+    private var holder: String? {
+        credential.isIdentityCredential ? credential.identityHolderName : holderClaim?.value
+    }
 
     /// The claims below the name; the full list is further down the screen.
     private var otherClaims: [CredentialDisplayClaim] {
-        let rows = credential.credentialDisplay?.claimDisplays ?? credential.sortedClaims.map {
+        let stored = credential.credentialDisplay?.claimDisplays ?? credential.sortedClaims.map {
             CredentialDisplayClaim(id: "raw:" + $0.name, label: $0.name, value: $0.value,
                                    description: nil, direction: .auto)
+        }
+        var rows = stored.map {
+            CredentialDisplayClaim(
+                id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
+                description: $0.description, direction: $0.direction)
+        }
+        if credential.isIdentityCredential {
+            // The name leads the card; its parts are not repeated below it.
+            let nameIDs = ["given_name", "family_name"].map { Base64URL.encode(Data($0.utf8)) }
+            rows.removeAll { row in nameIDs.contains { row.id == "n" + $0 || row.id == "raw:" + $0 } }
+            return Array(rows.prefix(3))
         }
         guard let holderName = holderClaim?.name else { return Array(rows.prefix(3)) }
         let encoded = Base64URL.encode(Data(holderName.utf8))

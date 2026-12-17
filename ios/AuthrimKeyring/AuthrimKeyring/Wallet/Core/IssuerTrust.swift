@@ -16,7 +16,10 @@ enum IssuerTrust: Equatable, Sendable {
         if let entry = trusted.first(where: { $0.issuer == issuer }) {
             return .verified(name: entry.name, anchor: entry.anchor)
         }
-        let confirmations = credentials.filter { $0.issuer == issuer }.compactMap(\.confirmedAt)
+        // Only the administrator side of an issuer can be confirmed by comparing codes with its console.
+        let confirmations = credentials
+            .filter { $0.issuer == issuer && $0.vct != AuthrimCATrustSource.identityVCT }
+            .compactMap(\.confirmedAt)
         if let first = confirmations.min() { return .confirmedByUser(first) }
         return .unconfirmed
     }

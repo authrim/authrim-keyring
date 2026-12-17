@@ -18,6 +18,8 @@ final class WalletModel {
     private let store: any CredentialStore
     private let trustedIssuers: [TrustedIssuer]
     private let developerIssuers: DeveloperIssuerRegistry?
+    /// The build's credential issuers (`WalletDeploymentConfig.credentialIssuers`); empty without HAIP.
+    private let builtInIssuers: [URL]
 
     /// Newest first.
     private(set) var credentials: [StoredCredential] = []
@@ -44,7 +46,8 @@ final class WalletModel {
         presentation: any PresentationService = OpenID4VPClient(),
         login: HAIPLoginClient? = nil,
         trustedIssuers: [TrustedIssuer] = TrustedIssuer.all,
-        developerIssuers: DeveloperIssuerRegistry? = nil
+        developerIssuers: DeveloperIssuerRegistry? = nil,
+        builtInIssuers: [URL] = []
     ) {
         self.issuance = issuance
         self.presentation = presentation
@@ -52,6 +55,22 @@ final class WalletModel {
         self.store = store
         self.trustedIssuers = trustedIssuers
         self.developerIssuers = developerIssuers
+        self.builtInIssuers = builtInIssuers
+    }
+
+    /// The issuers an identity credential can be requested from: this build's own and the ones the
+    /// user added in Settings > Developer. Empty (so no entry is shown) when HAIP is not configured.
+    var identityCredentialIssuers: [URL] {
+        guard developerIssuers != nil else { return [] }
+        var seen = Set<String>()
+        let all = builtInIssuers + (developerIssuers?.all.compactMap(\.issuerURL) ?? [])
+        return all.filter { seen.insert($0.absoluteString).inserted }
+    }
+
+    /// Starts the identity credential flow at `issuer` from the wallet. Same path as a scanned offer.
+    func startIdentityCredential(issuer: URL) {
+        guard identityCredentialIssuers.contains(issuer), let offer = IdentityCredential.offer(issuer: issuer) else { return }
+        receiveCameraOffer(offer)
     }
 
     /// Whether the user added this issuer in Settings > Developer.

@@ -15,6 +15,7 @@ struct AddAccountView: View {
     @State private var handedOffCredentialOffer = false
     @State private var presentationRequest: IncomingOffer?
     @State private var isEnteringManually = false
+    @State private var isChoosingIdentityIssuer = false
     @State private var photoItem: PhotosPickerItem?
     @State private var isPickingPhoto = false
     @State private var isImportingPhoto = false
@@ -68,6 +69,15 @@ struct AddAccountView: View {
                         Label("Enter Setup Key", systemImage: "keyboard")
                             .frame(maxWidth: .infinity)
                     }
+                    // Only where HAIP is set up: there is no offer link for this credential.
+                    if !wallet.identityCredentialIssuers.isEmpty {
+                        Button {
+                            isChoosingIdentityIssuer = true
+                        } label: {
+                            Label("Get an Identity Credential", systemImage: "person.text.rectangle")
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                     Menu {
                         Button("Choose File", systemImage: "folder") { isChoosingFile = true }
                         Button("Paste from Clipboard", systemImage: "doc.on.clipboard") { importClipboard() }
@@ -97,6 +107,9 @@ struct AddAccountView: View {
             }
             .navigationDestination(isPresented: $isEnteringManually) {
                 ManualEntryView { dismiss() }
+            }
+            .navigationDestination(isPresented: $isChoosingIdentityIssuer) {
+                IdentityCredentialIssuersView { dismiss() }
             }
             .navigationDestination(isPresented: $isShowingImported) {
                 if let imported {
@@ -195,7 +208,7 @@ struct AddAccountView: View {
     /// Scanning pauses while another screen, alert or photo import is in progress.
     private var isScanning: Bool {
         candidate == nil && !handedOffCredentialOffer && presentationRequest == nil && !isEnteringManually && errorMessage == nil
-            && !isPickingPhoto && !isImportingPhoto && !isShowingImported && !isChoosingFile && !isReadingImport
+            && !isChoosingIdentityIssuer && !isPickingPhoto && !isImportingPhoto && !isShowingImported && !isChoosingFile && !isReadingImport
             && !isHandingOffSignIn && !isShowingCameraHint
     }
 

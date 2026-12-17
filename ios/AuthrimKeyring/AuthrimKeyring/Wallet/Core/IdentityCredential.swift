@@ -1,0 +1,113 @@
+import Foundation
+
+/// The end-user identity credential of Authrim (`AuthrimIdentityCredential`): what the wallet knows
+/// about getting it from the wallet itself (there is no offer link), replacing an older one, and
+/// showing its claims. It is never an administrator credential: it has no `sub` and no second factor.
+nonisolated enum IdentityCredential {
+    static let configurationId = "AuthrimIdentityCredential"
+    static var vct: String { AuthrimCATrustSource.identityVCT }
+
+    // MARK: Wallet-initiated offer
+
+    /// An inline `haip-vci` offer of the identity credential with the authorization code grant and no
+    /// `issuer_state`, so the existing offer flow (preview, sign-in, issuance) runs unchanged.
+    /// `issuer` is the Credential Issuer identifier exactly as the build or the developer entry lists it.
+    static func offer(issuer: URL) -> String? {
+        let object: [String: Any] = [
+            "credential_issuer": issuer.absoluteString,
+            "credential_configuration_ids": [configurationId],
+            "grants": ["authorization_code": [String: Any]()],
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let encoded = String(decoding: json, as: UTF8.self).addingPercentEncoding(withAllowedCharacters: unreserved)
+        else { return nil }
+        return "haip-vci://?credential_offer=\(encoded)"
+    }
+
+    /// Whether `text` is such an offer: only the identity credential, authorization code, no state.
+    static func isWalletInitiated(offer text: String) -> Bool {
+        guard case .inline(let data)? = try? CredentialOfferParser.source(of: text),
+              let parsed = try? CredentialOfferParser.parse(json: data)
+        else { return false }
+        return parsed.configurationIds == [configurationId]
+            && parsed.grant == .authorizationCode(issuerState: nil, authorizationServer: nil)
+    }
+
+    // MARK: Replacement
+
+    /// The credentials the issuer revoked when it issued `new`: older ones of the same issuer and type.
+    /// Nothing of another type or issuer, and never `new` itself.
+    static func superseded(by new: StoredCredential, in credentials: [StoredCredential]) -> [StoredCredential] {
+        guard new.vct == vct else { return [] }
+        return credentials.filter {
+            $0.id != new.id && $0.issuer == new.issuer && $0.vct == vct && $0.issuedAt <= new.issuedAt
+        }
+    }
+
+    /// Removes what `new` replaces. A failure leaves the old credential (the issuance has succeeded
+    /// either way). The store keeps a holder key that another credential, `new` included, still uses.
+    @discardableResult
+    static func removeSuperseded(by new: StoredCredential, from store: any CredentialStore) -> Int {
+        guard let stored = try? store.loadAll() else { return 0 }
+        var removed = 0
+        for old in superseded(by: new, in: stored) where (try? store.delete(old)) != nil { removed += 1 }
+        return removed
+    }
+
+    // MARK: Display
+
+    /// `YYYY-MM-DD` as a date in the person's language. The day is never shifted by a time zone;
+    /// anything else (a partial or malformed date) returns nil and is shown as the issuer wrote it.
+    static func birthdateText(_ iso: String, locale: Locale = .current) -> String? {
+        guard let match = iso.wholeMatch(of: /(\d{4})-(\d{2})-(\d{2})/),
+              let year = Int(match.1), let month = Int(match.2), let day = Int(match.3)
+        else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        let parts = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day)
+        // A date that rolled over (February 30) is not a date.
+        guard let date = calendar.date(from: parts) else { return nil }
+        let check = calendar.dateComponents([.year, .month, .day], from: date)
+        guard check.year == year, check.month == month, check.day == day else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateStyle = .long
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
+    /// Given and family name in the order of the person's language.
+    static func holderName(given: String?, family: String?, locale: Locale = .current) -> String? {
+        var parts = PersonNameComponents()
+        parts.givenName = given.flatMap { $0.isEmpty ? nil : $0 }
+        parts.familyName = family.flatMap { $0.isEmpty ? nil : $0 }
+        guard parts.givenName != nil || parts.familyName != nil else { return nil }
+        return parts.formatted(.name(style: .medium).locale(locale))
+    }
+}
+
+extension StoredCredential {
+    var isIdentityCredential: Bool { vct == IdentityCredential.vct }
+
+    /// The text to show for one claim row. Only the identity credential's `birthdate` is reformatted.
+    func displayValue(claimID: String, value: String, locale: Locale = .current) -> String {
+        guard isIdentityCredential, Self.birthdateRowIDs.contains(claimID) else { return value }
+        return IdentityCredential.birthdateText(value, locale: locale) ?? value
+    }
+
+    private static let birthdateRowIDs: Set<String> = {
+        let encoded = Base64URL.encode(Data("birthdate".utf8))
+        return ["n" + encoded, "raw:" + encoded, "raw:birthdate"]
+    }()
+}
+
+extension ParsedOffer.Grant {
+    /// An authorization code grant without `issuer_state` holds nothing single-use: after a failure the
+    /// same preview can start a new authorization, so the pending offer is kept for another try.
+    var allowsFreshAuthorization: Bool {
+        if case .authorizationCode(nil, _) = self { true } else { false }
+    }
+}

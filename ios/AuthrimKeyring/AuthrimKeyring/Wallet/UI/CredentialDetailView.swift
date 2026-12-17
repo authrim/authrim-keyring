@@ -18,6 +18,19 @@ struct CredentialDetailView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
             }
+            if let status = credential.statusCheck?.value, status.blocksUse {
+                Section {
+                    CredentialStatusLabel(status: status)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.red)
+                } footer: {
+                    if status == .revoked {
+                        Text("Keyring does not use this credential to sign in or answer requests. You can remove it below.")
+                    } else {
+                        Text("Keyring does not use this credential to sign in or answer requests while it is suspended.")
+                    }
+                }
+            }
             Section("Issuer") {
                 IssuerLabel(issuer: credential.issuer, displayName: credential.issuerDisplayName,
                             trust: wallet.trust(for: credential.issuer),
@@ -65,6 +78,11 @@ struct CredentialDetailView: View {
                             .foregroundStyle(.red)
                     }
                 }
+                if wallet.statusCouldNotBeChecked(credential) {
+                    Text("The issuer’s status for this credential could not be checked recently.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             // An identity credential is not tied to an admin console, so there is nothing to compare.
             if !credential.isIdentityCredential {
@@ -87,6 +105,7 @@ struct CredentialDetailView: View {
         }
         .navigationTitle(credential.credentialName)
         .navigationBarTitleDisplayMode(.inline)
+        .task { wallet.refreshStatuses(only: credential.id) }
         .confirmationDialog(
             "Remove “\(credential.credentialName)”?",
             isPresented: $isConfirmingRemoval,

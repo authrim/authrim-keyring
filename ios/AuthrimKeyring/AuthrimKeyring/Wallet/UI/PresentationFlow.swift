@@ -57,6 +57,10 @@ final class PresentationFlow {
 
     func approve(_ request: PresentationRequest, using wallet: WalletModel) async {
         guard case .ready = phase, canApprove else { return }
+        if let blocked = wallet.blockingError(for: request.credential) {
+            phase = .failed(blocked, request: nil)
+            return
+        }
         phase = .sending(request)
         let code = matchCode
         do {

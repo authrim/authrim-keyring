@@ -1,0 +1,135 @@
+import Foundation
+import Testing
+@testable import AuthrimKeyring
+
+/// What the wallet does with the checker's answers: it keeps the last verified one with the
+/// credential, never lets a failed check change or remove anything, and refreshes at most once per ttl.
+extension StubbedNetworkTests {
+@Suite(.serialized)
+struct WalletStatusModelTests {
+    let clock = Box(Date())
+
+    init() { StubURLProtocol.reset() }
+
+    private func model(_ credentials: [StoredCredential], store: MemoryStore) -> WalletModel {
+        store.items = credentials
+        let clock = clock
+        let checker = CredentialStatusChecker(
+            http: WalletHTTP(protocolClasses: [StubURLProtocol.self]), trust: StatusListFixture.trust, now: { clock.value })
+        let model = WalletModel(issuance: PreviewIssuance(preview: .success, issue: .success), store: store, statusChecker: checker)
+        model.load()
+        return model
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
+    }
+
+    @Test func loadingTheListChecksInTheBackgroundAndKeepsTheAnswer() async throws {
+        StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1, 2: 2])))
+        let revoked = try StatusListFixture.credential(index: 1)
+        let suspended = try StatusListFixture.credential(index: 2)
+        let valid = try StatusListFixture.credential(index: 3)
+        let store = MemoryStore()
+        let model = model([revoked, suspended, valid], store: store)
+        // The list is on screen before any answer.
+        #expect(model.credentials.count == 3 && model.credentials.allSatisfy { $0.statusCheck == nil })
+        await waitUntil { model.credentials.allSatisfy { $0.statusCheck != nil } }
+        func status(_ id: UUID) -> CredentialStatusValue? { model.credentials.first { $0.id == id }?.statusCheck?.value }
+        #expect(status(revoked.id) == .revoked && status(suspended.id) == .suspended && status(valid.id) == .valid)
+        // It is stored with the credential, so it is there after a restart.
+        #expect(store.items.first { $0.id == revoked.id }?.statusCheck?.value == .revoked)
+        #expect(store.items.count == 3)
+    }
+
+    @Test func aFailedCheckChangesNothingAndDeletesNothing() async throws {
+        let record = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-7_200), listIssuedAt: clock.value.addingTimeInterval(-7_200))
+        let credential = try StatusListFixture.credential(index: 1, statusCheck: record)
+        let store = MemoryStore()
+        StubURLProtocol.on("GET", StatusListFixture.listURI) { _ in .init(status: 500) }
+        let model = model([credential], store: store)
+        await waitUntil { model.statusFailures[credential.id] != nil }
+        #expect(model.statusFailures[credential.id] != nil)
+        #expect(model.credentials == [credential] && store.items == [credential])
+        #expect(!model.credentials[0].isBlockedByIssuer)
+    }
+
+    @Test func aFailureShowsTheQuietNoteOnlyWhileTheLastAnswerIsOld() async throws {
+        let fresh = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-3_600), listIssuedAt: clock.value)
+        let old = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-2 * 86_400), listIssuedAt: clock.value)
+        let a = try StatusListFixture.credential(index: 1, statusCheck: fresh)
+        let b = try StatusListFixture.credential(index: 2, statusCheck: old)
+        let c = try StatusListFixture.credential(index: 3)
+        StubURLProtocol.on("GET", StatusListFixture.listURI) { _ in .init(status: 500) }
+        let model = model([a, b, c], store: MemoryStore())
+        await waitUntil { model.statusFailures.count == 3 }
+        #expect(!model.statusCouldNotBeChecked(a, now: clock.value))
+        #expect(model.statusCouldNotBeChecked(b, now: clock.value))
+        #expect(model.statusCouldNotBeChecked(c, now: clock.value))
+        // A credential that has no list is not "unchecked": nothing is shown for it.
+        let plain = try StatusListFixture.credential(index: 0, status: NSNull())
+        model.applyStatuses([plain.id: .unknown(.noReference)], now: clock.value)
+        #expect(!model.statusCouldNotBeChecked(plain, now: clock.value))
+    }
+
+    @Test func anOlderListNeverTurnsALaterAnswerBack() throws {
+        let newer = CredentialStatusRecord(value: .revoked, checkedAt: clock.value, listIssuedAt: clock.value)
+        let credential = try StatusListFixture.credential(index: 1, statusCheck: newer)
+        let store = MemoryStore()
+        let model = model([credential], store: store)
+        model.applyStatuses([credential.id: .known(.valid, listIssuedAt: clock.value.addingTimeInterval(-600))], now: clock.value)
+        #expect(model.credentials[0].statusCheck?.value == .revoked)
+        model.applyStatuses([credential.id: .known(.valid, listIssuedAt: clock.value.addingTimeInterval(600))], now: clock.value)
+        #expect(model.credentials[0].statusCheck?.value == .valid)
+    }
+
+    @Test func anAnswerForARemovedCredentialIsDropped() throws {
+        // A recent answer, so loading starts no background check that could outlive the test.
+        let recent = CredentialStatusRecord(value: .valid, checkedAt: clock.value, listIssuedAt: clock.value)
+        let credential = try StatusListFixture.credential(index: 1, statusCheck: recent)
+        let store = MemoryStore()
+        let model = model([credential], store: store)
+        model.remove(credential)
+        model.applyStatuses([credential.id: .known(.revoked, listIssuedAt: clock.value)], now: clock.value)
+        #expect(model.credentials.isEmpty && store.items.isEmpty)
+    }
+
+    @Test func aRecentAnswerIsNotAskedAgainAndAnExpiredCredentialIsNeverChecked() async throws {
+        StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1])))
+        let recent = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-60), listIssuedAt: clock.value)
+        var expired = try StatusListFixture.credential(index: 1)
+        expired = StoredCredential(
+            id: expired.id, issuer: expired.issuer, issuerDisplayName: nil, credentialConfigurationId: "x", vct: expired.vct,
+            credentialName: "x", claims: [:], issuedAt: .now, expiresAt: .now.addingTimeInterval(-1), keyTag: "k",
+            confirmationCode: "ABCD-EFGH", sdJwt: expired.sdJwt)
+        let fresh = try StatusListFixture.credential(index: 1, statusCheck: recent)
+        _ = model([expired, fresh], store: MemoryStore())
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(StubURLProtocol.requests(to: StatusListFixture.listURI).isEmpty)
+    }
+
+    @Test func openingTheDetailChecksOnlyThatCredentialAndSharesTheList() async throws {
+        StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1, 2: 2])))
+        let a = try StatusListFixture.credential(index: 1)
+        let b = try StatusListFixture.credential(index: 2)
+        let model = model([a, b], store: MemoryStore())
+        await waitUntil { model.credentials.allSatisfy { $0.statusCheck != nil } }
+        model.refreshStatuses(only: a.id, now: clock.value.addingTimeInterval(400))
+        try await Task.sleep(for: .milliseconds(300))
+        // Past the recheck interval for the detail, but the list's ttl has not run out in the checker.
+        #expect(StubURLProtocol.requests(to: StatusListFixture.listURI).count == 1)
+    }
+
+    @Test func aBlockedCredentialIsNotAnAnswerForASignIn() throws {
+        var revoked = try StatusListFixture.credential(index: 1)
+        revoked.statusCheck = CredentialStatusRecord(value: .revoked, checkedAt: clock.value, listIssuedAt: clock.value)
+        let model = model([revoked], store: MemoryStore())
+        #expect(model.blockingError(for: revoked) == .credentialStatus(.revoked))
+        var stale = revoked
+        stale.statusCheck = nil
+        #expect(model.blockingError(for: stale) == .credentialStatus(.revoked), "the stored state decides, not the copy of a request")
+        let unknown = try StatusListFixture.credential(index: 2)
+        #expect(model.blockingError(for: unknown) == nil)
+    }
+}
+}

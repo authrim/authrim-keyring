@@ -47,6 +47,10 @@ final class HAIPLoginFlow {
 
     func approve(_ request: HAIPLoginRequest, using wallet: WalletModel) async {
         guard case .ready = phase, let login = wallet.login else { return }
+        if let blocked = wallet.blockingError(for: request.credential) {
+            phase = .failed(blocked, request: nil)
+            return
+        }
         phase = .sending(request)
         do {
             phase = .done(try await login.present(request))

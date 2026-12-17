@@ -44,7 +44,10 @@ struct CredentialFaceView: View {
                     Text(credential.issuer.walletHost)
                 }
                 Spacer(minLength: 8)
-                expiry
+                VStack(alignment: .trailing, spacing: 2) {
+                    issuerStatus
+                    expiry
+                }
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.primary)
@@ -85,6 +88,7 @@ struct CredentialFaceView: View {
                     }
                 }
             }
+            issuerStatus
             expiry
         }
         .padding(20)
@@ -172,6 +176,11 @@ struct CredentialFaceView: View {
         return Array(rows.filter {
             $0.id != "n" + encoded && $0.id != "raw:" + encoded && $0.id != "raw:" + holderName
         }.prefix(3))
+    }
+
+    private var issuerStatus: some View {
+        CredentialStatusLabel(status: credential.statusCheck?.value)
+            .font(.footnote.weight(.semibold))
     }
 
     @ViewBuilder

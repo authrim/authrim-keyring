@@ -101,6 +101,9 @@ struct StoredCredential: Codable, Identifiable, Sendable, Hashable {
     var secondFactorRegisteredAt: Date? = nil
     /// Optional snapshot of the issuer's card design. Missing from credentials saved by older builds.
     var credentialDisplay: CredentialDisplay? = nil
+    /// The last status a verified issuer status list gave. Missing from credentials saved by older
+    /// builds, and until a list has been read.
+    var statusCheck: CredentialStatusRecord? = nil
 }
 
 enum WalletError: Error, Equatable, Sendable {
@@ -144,6 +147,8 @@ enum WalletError: Error, Equatable, Sendable {
     case invalidRequest(String)
     /// No credential on this device answers the request.
     case noMatchingCredential
+    /// The only credentials that answer the request are revoked or suspended by their issuer.
+    case credentialStatus(CredentialStatusValue)
     /// The verifier refused the answer (e.g. a wrong number); a new request is needed.
     case presentationRefused(String?)
     /// The issuer does not offer the requested credential (not listed in its metadata, or its

@@ -1,6 +1,33 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Revoked by the issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元により失効されています" } } }
+    },
+    "Suspended by the issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元により一時停止されています" } } }
+    },
+    "Keyring does not use this credential to sign in or answer requests. You can remove it below." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "Keyring はこの資格情報をサインインやリクエストへの応答には使いません。下から削除できます。" } } }
+    },
+    "Keyring does not use this credential to sign in or answer requests while it is suspended." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "一時停止されている間、Keyring はこの資格情報をサインインやリクエストへの応答には使いません。" } } }
+    },
+    "The issuer’s status for this credential could not be checked recently." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この資格情報の状態を発行元に最近確認できていません。" } } }
+    },
+    "Credential Revoked by the Issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報は発行元により失効されています" } } }
+    },
+    "Credential Suspended by the Issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報は発行元により一時停止されています" } } }
+    },
+    "The issuer has revoked the credential on this iPhone that answers this request, so Keyring did not use it. Issue a new one in the admin console, and remove the revoked one if you no longer need it." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このリクエストに使える、この iPhone 内の資格情報は発行元により失効されているため、Keyring は使いませんでした。管理コンソールで新しい資格情報を発行し、不要になった失効済みのものは削除してください。" } } }
+    },
+    "The issuer has suspended the credential on this iPhone that answers this request, so Keyring did not use it. It can be used again if the issuer lifts the suspension." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このリクエストに使える、この iPhone 内の資格情報は発行元により一時停止されているため、Keyring は使いませんでした。発行元が停止を解除すれば再び使えます。" } } }
+    },
     "Ask the issuer or offer provider for a credential offer with a supported grant." : {
       "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "対応する認可方式の資格情報オファーを発行元または提供元に依頼してください。" } } }
     },

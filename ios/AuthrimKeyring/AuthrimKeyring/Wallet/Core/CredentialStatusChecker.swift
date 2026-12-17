@@ -129,7 +129,12 @@ private actor StatusListCache {
         inFlight[key] = nil
         let next: Date
         switch result {
-        case .success(let list): next = min(now.addingTimeInterval(list.ttl), list.expiresAt)
+        case .success(let list):
+            // Sooner than the ttl when the token expires first, but never more often than the floor:
+            // an issuer cannot make the wallet poll by sending short-lived tokens.
+            next = max(
+                now.addingTimeInterval(StatusListTokenVerifier.minTTL),
+                min(now.addingTimeInterval(list.ttl), list.expiresAt))
         case .failure: next = now.addingTimeInterval(CredentialStatusChecker.failureBackoff)
         }
         entries[key] = Entry(result: result, nextFetch: next)

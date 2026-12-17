@@ -178,6 +178,20 @@ struct CredentialStatusCheckerTests {
         guard case .known(.suspended, _) = result[credential.id] else { Issue.record("\(String(describing: result))"); return }
     }
 
+    @Test func aShortLivedTokenDoesNotMakeTheWalletPoll() async throws {
+        var o = options([1: 1])
+        o.exp = clock.value.addingTimeInterval(5)
+        StatusListFixture.serve(try StatusListFixture.token(o))
+        let checker = checker()
+        let credential = try StatusListFixture.credential(index: 1)
+        _ = await checker.check([credential])
+        // Expired, inside the floor: no second request, and the expired list is not believed.
+        clock.value = clock.value.addingTimeInterval(10)
+        let again = await checker.check([credential])
+        #expect(again[credential.id].map(isUnknown) == true)
+        #expect(StubURLProtocol.requests(to: StatusListFixture.listURI).count == 1)
+    }
+
     @Test func anEntryTheListDoesNotHoldIsUnknown() async throws {
         StatusListFixture.serve(try StatusListFixture.token(options([5: 3])))
         #expect(isUnknown(await outcome(try StatusListFixture.credential(index: 5))))

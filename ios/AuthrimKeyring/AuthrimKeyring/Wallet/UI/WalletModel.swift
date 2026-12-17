@@ -92,7 +92,8 @@ final class WalletModel {
     /// Records that the admin console shows the same confirmation code. Returns false when that failed.
     @discardableResult
     func confirm(_ credential: StoredCredential) -> Bool {
-        var confirmed = credential
+        // The latest stored copy, not the one a view holds: it may predate a status check.
+        var confirmed = credentials.first { $0.id == credential.id } ?? credential
         confirmed.confirmedAt = .now
         do {
             try store.save(confirmed)

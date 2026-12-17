@@ -53,6 +53,7 @@ enum StatusListFixture {
         var signer: P256.Signing.PrivateKey = StatusListFixture.leafKey
         var x5c: [String]? = StatusListFixture.chain
         var kid: String?
+        var nbf: Date?
         init(now: Date, entries: [Int: Int]) {
             iat = now.addingTimeInterval(-60)
             exp = now.addingTimeInterval(86_400)
@@ -69,6 +70,7 @@ enum StatusListFixture {
             "status_list": ["bits": o.bits, "lst": o.lst],
         ]
         if let ttl = o.ttl { payload["ttl"] = ttl }
+        if let nbf = o.nbf { payload["nbf"] = Int(nbf.timeIntervalSince1970) }
         return try JWS.make(header: header, payload: payload) { try o.signer.signature(for: $0).rawRepresentation }
     }
 

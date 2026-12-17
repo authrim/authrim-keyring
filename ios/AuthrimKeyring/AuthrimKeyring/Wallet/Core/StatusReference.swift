@@ -36,12 +36,12 @@ nonisolated struct StatusReference: Sendable, Equatable {
         return StatusReference(index: index, uri: uri)
     }
 
-    /// https, no user info or fragment, and the issuer's host and port exactly (host case aside).
+    /// https, no user info, query or fragment, and the issuer's host and port exactly (host case aside).
     static func isOnIssuerHost(_ uri: URL, issuer: URL) -> Bool {
         guard uri.scheme?.lowercased() == "https", issuer.scheme?.lowercased() == "https",
               let host = uri.host?.lowercased(), let issuerHost = issuer.host?.lowercased(), host == issuerHost,
               (uri.port ?? 443) == (issuer.port ?? 443),
-              uri.user == nil, uri.password == nil, uri.fragment == nil
+              uri.user == nil, uri.password == nil, uri.fragment == nil, uri.query == nil
         else { return false }
         return true
     }

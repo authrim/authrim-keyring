@@ -96,7 +96,7 @@ struct WalletStatusModelTests {
 
     @Test func aRecentAnswerIsNotAskedAgainAndAnExpiredCredentialIsNeverChecked() async throws {
         StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1])))
-        let recent = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-60), listIssuedAt: clock.value)
+        let recent = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-10), listIssuedAt: clock.value)
         var expired = try StatusListFixture.credential(index: 1)
         expired = StoredCredential(
             id: expired.id, issuer: expired.issuer, issuerDisplayName: nil, credentialConfigurationId: "x", vct: expired.vct,
@@ -106,6 +106,30 @@ struct WalletStatusModelTests {
         _ = model([expired, fresh], store: MemoryStore())
         try await Task.sleep(for: .milliseconds(300))
         #expect(StubURLProtocol.requests(to: StatusListFixture.listURI).isEmpty)
+    }
+
+    @Test func confirmingFromAStaleCopyKeepsTheStatusAnswer() throws {
+        let record = CredentialStatusRecord(value: .revoked, checkedAt: clock.value, listIssuedAt: clock.value)
+        let stale = try StatusListFixture.credential(index: 1)
+        var current = stale
+        current.statusCheck = record
+        let store = MemoryStore()
+        let model = model([current], store: store)
+        #expect(model.confirm(stale))
+        #expect(model.credentials[0].statusCheck == record && model.credentials[0].confirmedAt != nil)
+        #expect(store.items[0].statusCheck == record && store.items[0].confirmedAt != nil)
+        // A credential the list does not hold yet is saved as given.
+        let other = try StatusListFixture.credential(index: 2, statusCheck: record)
+        #expect(model.confirm(other) && store.items.count == 2)
+    }
+
+    @Test func anAnswerOlderThanTheGuardIsHandedToTheChecker() async throws {
+        StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1])))
+        let old = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-120), listIssuedAt: clock.value.addingTimeInterval(-3_600))
+        let credential = try StatusListFixture.credential(index: 1, statusCheck: old)
+        let model = model([credential], store: MemoryStore())
+        await waitUntil { model.credentials[0].statusCheck?.value == .revoked }
+        #expect(model.credentials[0].statusCheck?.value == .revoked)
     }
 
     @Test func openingTheDetailChecksOnlyThatCredentialAndSharesTheList() async throws {

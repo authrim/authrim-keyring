@@ -86,7 +86,7 @@ struct CredentialStatusTests {
         for uri in [
             "http://issuer.example.com/vci/status-lists/list-1", "https://other.example.com/s/1",
             "https://issuer.example.com:8443/s/1", "https://sub.issuer.example.com/s/1",
-            "https://user@issuer.example.com/s/1", "https://issuer.example.com/s/1#frag", "ftp://issuer.example.com/s",
+            "https://user@issuer.example.com/s/1", "https://issuer.example.com/s/1#frag", "https://issuer.example.com/s/1?c=1", "https://issuer.example.com/s/1?", "ftp://issuer.example.com/s",
         ] {
             guard case .failure(.badReference) = reference(try StatusListFixture.credential(index: 1, uri: uri)) else {
                 Issue.record("accepted \(uri)"); continue

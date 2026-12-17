@@ -77,6 +77,7 @@ struct CredentialStatusCheckerTests {
             ("no x5c", { $0.x5c = nil }),
             ("chain without the intermediate", { $0.x5c = [AuthrimPKIFixture.leaf] }),
             ("chain of the wrong certificates", { $0.x5c = [AuthrimPKIFixture.issuingCA, AuthrimPKIFixture.root] }),
+            ("nbf in the future", { $0.nbf = now.addingTimeInterval(3_600) }),
             ("bad ttl", { $0.ttl = 0 }),
             ("bad bits", { $0.bits = 3 }),
             ("not zlib", { $0.lst = Base64URL.encode(Data([1, 2, 3, 4, 5, 6, 7, 8])) }),
@@ -106,7 +107,7 @@ struct CredentialStatusCheckerTests {
     @Test func aListOnAnotherHostIsNeverFetched() async throws {
         let uri = "https://other.example.com/vci/status-lists/list-1"
         StatusListFixture.serve(try StatusListFixture.token(options()), uri: uri)
-        for bad in [uri, "http://issuer.example.com/vci/status-lists/list-1", "https://issuer.example.com:8443/s/1"] {
+        for bad in [uri, "http://issuer.example.com/vci/status-lists/list-1", "https://issuer.example.com:8443/s/1", StatusListFixture.listURI + "?credential=1"] {
             let result = await outcome(try StatusListFixture.credential(index: 1, uri: bad))
             #expect(isUnknown(result), "\(bad)")
         }
@@ -153,6 +154,28 @@ struct CredentialStatusCheckerTests {
         o.kid = kid
         StatusListFixture.serve(try StatusListFixture.token(o))
         #expect(isUnknown(await outcome(credential, using: checker())))
+    }
+
+    @Test func aTokenValidFromThePastIsAccepted() async throws {
+        var o = options([1: 1])
+        o.nbf = clock.value.addingTimeInterval(-3_600)
+        StatusListFixture.serve(try StatusListFixture.token(o))
+        #expect(await outcome(try StatusListFixture.credential(index: 1)) == .known(.revoked, listIssuedAt: listIssuedAt))
+    }
+
+    @Test func anExpiredCachedTokenIsFetchedAgainBeforeTheTtlRunsOut() async throws {
+        var o = options([1: 1])
+        o.exp = clock.value.addingTimeInterval(100)
+        StatusListFixture.serve(try StatusListFixture.token(o))
+        let checker = checker()
+        let credential = try StatusListFixture.credential(index: 1)
+        _ = await checker.check([credential])
+        clock.value = clock.value.addingTimeInterval(101)
+        // A new token is served: it is read at once, not answered as "expired" until the ttl ends.
+        StatusListFixture.serve(try StatusListFixture.token(StatusListFixture.Options(now: clock.value, entries: [1: 2])))
+        let result = await checker.check([credential])
+        #expect(StubURLProtocol.requests(to: StatusListFixture.listURI).count == 2)
+        guard case .known(.suspended, _) = result[credential.id] else { Issue.record("\(String(describing: result))"); return }
     }
 
     @Test func anEntryTheListDoesNotHoldIsUnknown() async throws {

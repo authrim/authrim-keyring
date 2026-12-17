@@ -129,7 +129,7 @@ private actor StatusListCache {
         inFlight[key] = nil
         let next: Date
         switch result {
-        case .success(let list): next = now.addingTimeInterval(list.ttl)
+        case .success(let list): next = min(now.addingTimeInterval(list.ttl), list.expiresAt)
         case .failure: next = now.addingTimeInterval(CredentialStatusChecker.failureBackoff)
         }
         entries[key] = Entry(result: result, nextFetch: next)

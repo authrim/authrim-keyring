@@ -3,8 +3,10 @@ import Foundation
 /// Checking whether issuers revoked or suspended the credentials on this device. It runs in the
 /// background, never asks for Face ID (no holder key is used) and never removes anything.
 extension WalletModel {
-    /// A credential whose status was read less than this long ago is not asked about again.
-    static let statusRecheckInterval: TimeInterval = StatusListTokenVerifier.defaultTTL
+    /// A cheap guard only: a credential read less than this long ago is not handed to the checker. It is
+    /// the shortest refresh interval the checker ever uses, so it never delays the checker's own schedule
+    /// (which keeps each list's ttl and expiry).
+    static let statusRecheckInterval: TimeInterval = StatusListTokenVerifier.minTTL
 
     /// Starts a check of the credentials that need one (all, or just `id`) and returns at once. Called
     /// when the credential list loads and when a credential's detail opens; the checker fetches a list

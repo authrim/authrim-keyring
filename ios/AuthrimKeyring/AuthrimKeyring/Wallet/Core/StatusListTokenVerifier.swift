@@ -38,6 +38,11 @@ nonisolated enum StatusListTokenVerifier {
         let expiresAt = Date(timeIntervalSince1970: exp)
         guard issuedAt <= now.addingTimeInterval(clockSkew) else { throw invalid("iat is in the future") }
         guard expiresAt > now, expiresAt > issuedAt else { throw invalid("the token has expired") }
+        if let raw = claims["nbf"] {
+            guard let nbf = number(raw), Date(timeIntervalSince1970: nbf) <= now.addingTimeInterval(clockSkew) else {
+                throw invalid("nbf is not valid yet or malformed")
+            }
+        }
         var ttl = defaultTTL
         if let raw = claims["ttl"] {
             guard let value = number(raw), value > 0 else { throw invalid("ttl is malformed") }

@@ -266,6 +266,29 @@ struct HAIPLoginTests {
         }
     }
 
+    /// A credential its issuer revoked or suspended is not offered for sign-in; an unknown status is.
+    @Test func aRevokedOrSuspendedCredentialIsNotOfferedForSignIn() async throws {
+        try serve()
+        func withStatus(_ value: CredentialStatusValue?, _ base: StoredCredential) -> StoredCredential {
+            var copy = base
+            copy.statusCheck = value.map { CredentialStatusRecord(value: $0, checkedAt: Date(), listIssuedAt: Date()) }
+            return copy
+        }
+        let base = try credential()
+        await #expect(throws: WalletError.credentialStatus(.revoked)) {
+            _ = try await self.client().preview(link: self.link(), credentials: [withStatus(.revoked, base)])
+        }
+        await #expect(throws: WalletError.credentialStatus(.suspended)) {
+            _ = try await self.client().preview(link: self.link(), credentials: [withStatus(.suspended, base)])
+        }
+        #expect(try await client().preview(link: link(), credentials: [withStatus(nil, base)]).candidates.count == 1)
+        #expect(try await client().preview(link: link(), credentials: [withStatus(.valid, base)]).candidates.count == 1)
+        // Another key's usable credential still answers beside a blocked one.
+        let other = try credential()
+        let request = try await client().preview(link: link(), credentials: [withStatus(.revoked, base), other])
+        #expect(request.credential.id == other.id && request.candidates.map(\.id) == [other.id])
+    }
+
     @Test func fetchesNothingFromAHostThatIssuedNoCredential() async throws {
         try serve()
         let elsewhere = StoredCredential(

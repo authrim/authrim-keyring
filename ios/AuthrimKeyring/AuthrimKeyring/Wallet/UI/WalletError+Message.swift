@@ -23,6 +23,11 @@ extension WalletError {
         case .untrustedVerifier: "The Request Was Not Answered"
         case .invalidRequest: "The Request Cannot Be Answered"
         case .noMatchingCredential: "No Admin Credential for This Request"
+        case .credentialStatus(let status):
+            switch status {
+            case .suspended: "Credential Suspended by the Issuer"
+            case .revoked, .valid: "Credential Revoked by the Issuer"
+            }
         case .presentationRefused: "The Admin Console Did Not Accept the Answer"
         case .credentialNotOffered: "This Issuer Does Not Offer This Credential"
         case .issuerUnavailable: "The Issuer Is Temporarily Unavailable"
@@ -76,6 +81,13 @@ extension WalletError {
             "The request is malformed or has expired. Start again in the admin console."
         case .noMatchingCredential:
             "This iPhone holds no admin credential from this server. Issue one in the admin console first (My account → Authrim Keyring)."
+        case .credentialStatus(let status):
+            switch status {
+            case .suspended:
+                "The issuer has suspended the credential on this iPhone that answers this request, so Keyring did not use it. It can be used again if the issuer lifts the suspension."
+            case .revoked, .valid:
+                "The issuer has revoked the credential on this iPhone that answers this request, so Keyring did not use it. Issue a new one in the admin console, and remove the revoked one if you no longer need it."
+            }
         case .presentationRefused:
             "The number may have been wrong, or the request expired. Start again in the admin console."
         case .credentialNotOffered:
@@ -123,7 +135,7 @@ extension WalletError {
         case .notAnOffer, .unsupportedGrant, .unsupportedKeyAttestation, .unsupportedCredentialEncryption,
              .unsupportedIssuerCertificateTrust, .invalidIssuer, .offerRejected, .invalidCredential, .offerConsumed,
              .notAPresentationRequest, .untrustedVerifier, .invalidRequest, .noMatchingCredential,
-             .presentationRefused, .credentialNotOffered: false
+             .presentationRefused, .credentialNotOffered, .credentialStatus: false
         }
     }
 }

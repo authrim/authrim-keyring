@@ -140,7 +140,8 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
     func loadAll() throws -> [StoredCredential] { items }
     func save(_ credential: StoredCredential) throws {
         if failSave { throw WalletError.storage("full") }
-        items.append(credential)
+        // Like the Keychain store: saving an item that exists replaces it.
+        if let index = items.firstIndex(where: { $0.id == credential.id }) { items[index] = credential } else { items.append(credential) }
     }
     func delete(_ credential: StoredCredential) throws { items.removeAll { $0.id == credential.id } }
 }

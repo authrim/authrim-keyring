@@ -15,7 +15,12 @@ final class WalletModel {
     let presentation: any PresentationService
     /// Answers the admin console's HAIP sign-in; nil when this build has no Authrim roots configured.
     let login: HAIPLoginClient?
-    private let store: any CredentialStore
+    let store: any CredentialStore
+    /// Reads issuers' status lists; nil (previews, tests) means credentials are never checked.
+    let statusChecker: CredentialStatusChecker?
+    /// Why the last status check of a credential failed, for credentials whose status could not be
+    /// read. Cleared by a verified answer. Kept in memory: it is for the quiet note and for support.
+    var statusFailures: [UUID: CredentialStatusUnknownReason] = [:]
     private let trustedIssuers: [TrustedIssuer]
     private let developerIssuers: DeveloperIssuerRegistry?
     /// The build's credential issuers (`WalletDeploymentConfig.credentialIssuers`); empty without HAIP.
@@ -47,7 +52,8 @@ final class WalletModel {
         login: HAIPLoginClient? = nil,
         trustedIssuers: [TrustedIssuer] = TrustedIssuer.all,
         developerIssuers: DeveloperIssuerRegistry? = nil,
-        builtInIssuers: [URL] = []
+        builtInIssuers: [URL] = [],
+        statusChecker: CredentialStatusChecker? = nil
     ) {
         self.issuance = issuance
         self.presentation = presentation
@@ -56,6 +62,7 @@ final class WalletModel {
         self.trustedIssuers = trustedIssuers
         self.developerIssuers = developerIssuers
         self.builtInIssuers = builtInIssuers
+        self.statusChecker = statusChecker
     }
 
     /// The issuers an identity credential can be requested from: this build's own and the ones the
@@ -85,7 +92,8 @@ final class WalletModel {
     /// Records that the admin console shows the same confirmation code. Returns false when that failed.
     @discardableResult
     func confirm(_ credential: StoredCredential) -> Bool {
-        var confirmed = credential
+        // The latest stored copy, not the one a view holds: it may predate a status check.
+        var confirmed = credentials.first { $0.id == credential.id } ?? credential
         confirmed.confirmedAt = .now
         do {
             try store.save(confirmed)
@@ -121,9 +129,16 @@ final class WalletModel {
         do {
             credentials = try store.loadAll().sorted { $0.issuedAt > $1.issuedAt }
             loadError = nil
+            refreshStatuses()
         } catch {
             loadError = String(localized: "The credentials could not be read.")
         }
+    }
+
+    /// Replaces the copy of a credential that is already on the list, without touching the store.
+    func replaceInMemory(_ credential: StoredCredential) {
+        guard let index = credentials.firstIndex(where: { $0.id == credential.id }) else { return }
+        credentials[index] = credential
     }
 
     /// Deletes the credential and its key. Returns false when that failed.

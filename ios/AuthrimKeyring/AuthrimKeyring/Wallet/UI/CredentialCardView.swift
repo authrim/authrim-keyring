@@ -33,6 +33,7 @@ struct CredentialCardView: View {
                         Text(summary)
                             .font(.subheadline)
                     }
+                    issuerStatus
                     expiry
                 }
                 Spacer(minLength: 8)
@@ -83,6 +84,12 @@ struct CredentialCardView: View {
         .contentShape(.contextMenuPreview, .rect(cornerRadius: cornerRadius))
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text("Double-tap to show the credential."))
+    }
+
+    private var issuerStatus: some View {
+        CredentialStatusLabel(status: credential.statusCheck?.value)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(hasIssuerBackground ? foreground : appearance.warning)
     }
 
     @ViewBuilder

@@ -148,8 +148,11 @@ nonisolated enum PresentationRequestValidator {
         let matching = credentials
             .filter { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && vctValues.contains($0.vct) && adminVCTs.contains($0.vct) }
             .filter { $0.expiresAt.map { $0 > now } ?? true }
-        let candidates = preferred(matching, for: purpose)
-        guard let credential = candidates.first else { throw WalletError.noMatchingCredential }
+        // A credential its issuer revoked or suspended is not offered; an unknown status is.
+        let candidates = preferred(matching.filter { !$0.isBlockedByIssuer }, for: purpose)
+        guard let credential = candidates.first else {
+            throw WalletError.blocked(matching) ?? WalletError.noMatchingCredential
+        }
 
         var request = PresentationRequest(
             clientID: link.clientID, verifierHost: host, responseURI: responseURI, nonce: nonce, state: state,

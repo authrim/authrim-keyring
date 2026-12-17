@@ -37,19 +37,38 @@ nonisolated enum IssuerX509Verifier {
               parts.header["alg"] as? String == "ES256",
               parts.header["typ"] as? String == "dc+sd-jwt",
               parts.header["crit"] == nil,
-              let encoded = parts.header["x5c"] as? [String],
-              (1...8).contains(encoded.count)
+              let certificates = certificateChain(header: parts.header)
         else { throw WalletError.invalidCredential("The HAIP credential has no supported issuer certificate chain.") }
-        let certificates = encoded.compactMap(certificateDER)
-        guard certificates.count == encoded.count else {
-            throw WalletError.invalidCredential("The issuer certificate chain is malformed.")
-        }
         return certificates
+    }
+
+    /// The `x5c` certificates of a JOSE header (1 to 8, each a well-formed DER certificate), or nil.
+    /// The caller checks `alg`, `typ` and `crit` for its own token type.
+    static func certificateChain(header: [String: Any]) -> [Data]? {
+        guard let encoded = header["x5c"] as? [String], (1...8).contains(encoded.count) else { return nil }
+        let certificates = encoded.compactMap(certificateDER)
+        return certificates.count == encoded.count ? certificates : nil
     }
 
     static func validate(
         _ parsed: ParsedSDJWT, issuer: URL, chainDER: [Data],
         trustedRootDER: [Data], now: Date
+    ) throws -> PublicJWK {
+        let jwk = try trustedLeafKey(issuer: issuer, chainDER: chainDER, trustedRootDER: trustedRootDER, now: now)
+        guard let key = jwk.cryptoKey,
+              let parts = JWS.parse(parsed.issuerJWT),
+              parts.header["alg"] as? String == "ES256",
+              parts.header["typ"] as? String == "dc+sd-jwt",
+              parts.header["crit"] == nil,
+              JWS.verifyES256(parts, with: key)
+        else { throw WalletError.invalidCredential("The issuer certificate does not sign this credential.") }
+        return jwk
+    }
+
+    /// The chain's leaf key once the chain is anchored in `trustedRootDER` and the leaf names `issuer`.
+    /// Checking a signature with the key is left to the caller (a credential, a status list token).
+    static func trustedLeafKey(
+        issuer: URL, chainDER: [Data], trustedRootDER: [Data], now: Date
     ) throws -> PublicJWK {
         guard (1...8).contains(chainDER.count), !trustedRootDER.isEmpty,
               !chainDER.contains(where: trustedRootDER.contains),
@@ -74,13 +93,7 @@ nonisolated enum IssuerX509Verifier {
 
         guard let signingKey = SecCertificateCopyKey(chain[0]),
               let point = SecKeyCopyExternalRepresentation(signingKey, nil) as Data?,
-              let jwk = PublicJWK(x963: point),
-              let key = jwk.cryptoKey,
-              let parts = JWS.parse(parsed.issuerJWT),
-              parts.header["alg"] as? String == "ES256",
-              parts.header["typ"] as? String == "dc+sd-jwt",
-              parts.header["crit"] == nil,
-              JWS.verifyES256(parts, with: key)
+              let jwk = PublicJWK(x963: point), jwk.cryptoKey != nil
         else { throw WalletError.invalidCredential("The issuer certificate does not sign this credential.") }
         return jwk
     }

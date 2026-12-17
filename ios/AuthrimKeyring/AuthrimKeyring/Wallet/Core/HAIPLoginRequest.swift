@@ -120,8 +120,11 @@ nonisolated enum HAIPLoginRequestValidator {
             .filter { credential in
                 query.authorityKeyIDs.isEmpty || carriesAuthority(credential, anyOf: query.authorityKeyIDs)
             }
-        let candidates = PresentationRequestValidator.preferred(matching, for: .enroll)
-        guard let credential = candidates.first else { throw WalletError.noMatchingCredential }
+        // A credential its issuer revoked or suspended is not offered; an unknown status is.
+        let candidates = PresentationRequestValidator.preferred(matching.filter { !$0.isBlockedByIssuer }, for: .enroll)
+        guard let credential = candidates.first else {
+            throw WalletError.blocked(matching) ?? WalletError.noMatchingCredential
+        }
         var request = HAIPLoginRequest(
             clientID: link.clientID, verifierHost: verifierHost, responseURI: responseURI, nonce: nonce,
             state: state, expiresAt: expiresAt, queryID: query.id, encryptionKey: key,

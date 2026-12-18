@@ -70,7 +70,7 @@ struct AddAccountView: View {
                             .frame(maxWidth: .infinity)
                     }
                     // Only where HAIP is set up: there is no offer link for this credential.
-                    if !wallet.identityCredentialIssuers.isEmpty {
+                    if !wallet.identityCredentialIssuers.isEmpty || !wallet.testIssuerEntries.isEmpty {
                         Button {
                             isChoosingIdentityIssuer = true
                         } label: {

@@ -10,7 +10,7 @@ struct SettingsView: View {
     @Environment(DeveloperIssuersModel.self) private var developerIssuers: DeveloperIssuersModel?
     @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
     @AppStorage(DemoMode.key) private var isDemoModeOn = false
-    @AppStorage(EUDITestMode.enabledKey) private var isEUDITestModeOn = false
+    @AppStorage(EUDITestMode.enabledKey) private var isEUDITestModeOn = EUDITestMode.isOnByDefault
     @AppStorage(EUDITestMode.pidKey) private var isEUDITestPIDOn = true
     @AppStorage(EUDITestMode.pubEAAKey) private var isEUDITestPubEAAOn = true
     @AppStorage(EUDITestMode.otherKey) private var isEUDITestOtherOn = true

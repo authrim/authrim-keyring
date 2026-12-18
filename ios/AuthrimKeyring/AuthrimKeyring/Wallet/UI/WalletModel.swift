@@ -80,6 +80,15 @@ final class WalletModel {
         receiveCameraOffer(offer)
     }
 
+    /// The public test issuers the wallet can ask itself, while their test mode is on.
+    var testIssuerEntries: [TestIssuerEntry] { TestIssuerEntry.available() }
+
+    /// Starts the offer flow for a test issuer's credential. Same path as a scanned offer.
+    func startTestIssuer(_ entry: TestIssuerEntry) {
+        guard testIssuerEntries.contains(entry), let offer = entry.offer else { return }
+        receiveCameraOffer(offer)
+    }
+
     /// Whether the user added this issuer in Settings > Developer.
     func isDeveloperIssuer(_ issuer: URL) -> Bool {
         developerIssuers?.contains(issuer: issuer) == true

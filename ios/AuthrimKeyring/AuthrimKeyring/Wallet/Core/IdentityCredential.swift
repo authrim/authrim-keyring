@@ -13,16 +13,7 @@ nonisolated enum IdentityCredential {
     /// `issuer_state`, so the existing offer flow (preview, sign-in, issuance) runs unchanged.
     /// `issuer` is the Credential Issuer identifier exactly as the build or the developer entry lists it.
     static func offer(issuer: URL) -> String? {
-        let object: [String: Any] = [
-            "credential_issuer": issuer.absoluteString,
-            "credential_configuration_ids": [configurationId],
-            "grants": ["authorization_code": [String: Any]()],
-        ]
-        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        guard let encoded = String(decoding: json, as: UTF8.self).addingPercentEncoding(withAllowedCharacters: unreserved)
-        else { return nil }
-        return "haip-vci://?credential_offer=\(encoded)"
+        WalletInitiatedOffer.make(issuer: issuer, configurationId: configurationId, scheme: "haip-vci")
     }
 
     /// Whether `text` is such an offer: only the identity credential, authorization code, no state.
@@ -131,5 +122,45 @@ extension ParsedOffer.Grant {
     /// same preview can start a new authorization, so the pending offer is kept for another try.
     var allowsFreshAuthorization: Bool {
         if case .authorizationCode(nil, _) = self { true } else { false }
+    }
+}
+
+/// An inline offer the wallet writes itself, for an issuer that has no offer link to hand out: one
+/// credential, the authorization code grant, no `issuer_state`. The ordinary offer flow runs on it.
+nonisolated enum WalletInitiatedOffer {
+    static func make(issuer: URL, configurationId: String, scheme: String) -> String? {
+        let object: [String: Any] = [
+            "credential_issuer": issuer.absoluteString,
+            "credential_configuration_ids": [configurationId],
+            "grants": ["authorization_code": [String: Any]()],
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let encoded = String(decoding: json, as: UTF8.self).addingPercentEncoding(withAllowedCharacters: unreserved)
+        else { return nil }
+        return "\(scheme)://?credential_offer=\(encoded)"
+    }
+}
+
+/// A public test issuer the wallet can ask for a credential itself. Shown only while the matching
+/// test mode is on, and never an issuer Keyring vouches for.
+nonisolated struct TestIssuerEntry: Identifiable, Sendable, Hashable {
+    let id: String
+    let name: String
+    let credentialName: String
+    let issuer: URL
+    let configurationId: String
+
+    var offer: String? {
+        WalletInitiatedOffer.make(issuer: issuer, configurationId: configurationId, scheme: "openid-credential-offer")
+    }
+
+    /// The EUDI reference issuer's PID as an SD-JWT VC.
+    static let eudiPID = TestIssuerEntry(
+        id: "eudi-pid", name: "EUDI reference issuer", credentialName: "PID (SD-JWT VC)",
+        issuer: URL(string: "https://issuer.eudiw.dev")!, configurationId: "eu.europa.ec.eudi.pid_vc_sd_jwt")
+
+    static func available(isEnabled: (EUDITestMode.Category) -> Bool = { EUDITestMode.isEnabled($0) }) -> [TestIssuerEntry] {
+        isEnabled(.pid) ? [eudiPID] : []
     }
 }

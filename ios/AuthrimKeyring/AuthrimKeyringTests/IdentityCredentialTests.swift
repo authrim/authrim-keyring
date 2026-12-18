@@ -256,4 +256,20 @@ final class FlakyDeleteStore: CredentialStore, @unchecked Sendable {
         if failing.contains(credential.id) { throw WalletError.storage("busy") }
         items.removeAll { $0.id == credential.id }
     }
+
+    @Test func theEUDITestEntryIsAnOrdinaryOfferShownOnlyWhileItsTestModeIsOn() throws {
+        #expect(TestIssuerEntry.available(isEnabled: { _ in false }).isEmpty)
+        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pid }) == [.eudiPID])
+        let offer = try #require(TestIssuerEntry.eudiPID.offer)
+        guard case .inline(let data)? = try? CredentialOfferParser.source(of: offer) else {
+            Issue.record("not an inline offer")
+            return
+        }
+        let parsed = try CredentialOfferParser.parse(json: data)
+        #expect(parsed.credentialIssuer == "https://issuer.eudiw.dev")
+        #expect(parsed.configurationIds == ["eu.europa.ec.eudi.pid_vc_sd_jwt"])
+        #expect(parsed.grant == .authorizationCode(issuerState: nil, authorizationServer: nil))
+        // Not the identity credential's entry: none of its special handling applies.
+        #expect(!IdentityCredential.isWalletInitiated(offer: offer))
+    }
 }

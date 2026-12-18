@@ -8,6 +8,10 @@ nonisolated enum EUDITestMode {
     static let pubEAAKey = "eudiTestPubEAAEnabled"
     static let otherKey = "eudiTestOtherCredentialsEnabled"
 
+    /// The Staging build is for testing, so it accepts the EUDI reference issuer until the person
+    /// turns that off. Every other build keeps it off until it is turned on in Settings.
+    static let isOnByDefault = Bundle.main.bundleIdentifier?.hasSuffix(".staging") == true
+
     enum Category: Hashable, Sendable {
         case pid
         case pubEAA
@@ -27,7 +31,7 @@ nonisolated enum EUDITestMode {
     }
 
     static func isEnabled(_ category: Category, defaults: UserDefaults) -> Bool {
-        guard defaults.bool(forKey: enabledKey) else { return false }
+        guard defaults.object(forKey: enabledKey) as? Bool ?? isOnByDefault else { return false }
         return defaults.object(forKey: category.key) as? Bool ?? true
     }
 }

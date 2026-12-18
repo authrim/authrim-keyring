@@ -15,6 +15,8 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
     private let keyAttestationProvider: (any KeyAttestationProvider)?
     private let keyAttestationTrustSource: (any KeyAttestationTrustSource)?
     private let walletAttestationProvider: (any WalletAttestationProvider)?
+    /// Nil keeps every session on an ephemeral key (tests, and issuers that are not attested).
+    private let instanceKeys: (any WalletInstanceKeyStore)?
     private let issuerCertificateTrustSource: (any IssuerCertificateTrustSource)?
     private let authorizationBrowser: (any AuthorizationBrowser)?
     private let redirectURI: URL
@@ -37,6 +39,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         keyAttestationProvider: (any KeyAttestationProvider)? = nil,
         keyAttestationTrustSource: (any KeyAttestationTrustSource)? = nil,
         walletAttestationProvider: (any WalletAttestationProvider)? = nil,
+        instanceKeys: (any WalletInstanceKeyStore)? = nil,
         issuerCertificateTrustSource: (any IssuerCertificateTrustSource)? = nil,
         authorizationBrowser: (any AuthorizationBrowser)? = nil,
         redirectURI: URL = AuthorizationCodeFlow.redirectURI,
@@ -56,6 +59,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         self.keyAttestationProvider = keyAttestationProvider
         self.keyAttestationTrustSource = keyAttestationTrustSource
         self.walletAttestationProvider = walletAttestationProvider
+        self.instanceKeys = instanceKeys
         self.issuerCertificateTrustSource = issuerCertificateTrustSource
         self.authorizationBrowser = authorizationBrowser
     }
@@ -512,11 +516,21 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
     // MARK: Protocol steps
 
     private func clientContext(for issuer: VerifiedIssuer) async throws -> OAuthClientContext {
-        let dpopKey = try issuer.supportsDPoP ? WalletDPoPKey() : nil
+        let attests = issuer.supportsWalletAttestation
+            && walletAttestationProvider?.supports(issuer: issuer.issuer) == true
+        let dpopKey: WalletDPoPKey?
+        if !issuer.supportsDPoP {
+            dpopKey = nil
+        } else if attests, let instanceKeys {
+            // The attested key identifies this installation to the issuer, which keeps one
+            // credential per wallet instance: a new key each time would look like a new device.
+            dpopKey = try instanceKeys.key(for: issuer.issuer)
+        } else {
+            dpopKey = try WalletDPoPKey()
+        }
         let dpop = dpopKey.map(DPoPSession.init)
         var walletAttestation: WalletClientAttestation?
-        if issuer.supportsWalletAttestation, let provider = walletAttestationProvider,
-           provider.supports(issuer: issuer.issuer) {
+        if attests, let provider = walletAttestationProvider {
             guard let dpopKey else {
                 throw WalletError.invalidIssuer("Wallet attestation requires an ES256 DPoP key.")
             }

@@ -1,19 +1,30 @@
 import CryptoKit
 import Foundation
 
-/// An ephemeral DPoP key for one issuance session. The same key signs the token request and every
-/// request made with its access token; each HTTP request gets a fresh proof and `jti` (RFC 9449).
+/// The DPoP key of one issuance session. The same key signs the token request and every request
+/// made with its access token; each HTTP request gets a fresh proof and `jti` (RFC 9449).
+///
+/// `init()` makes an ephemeral key, used with issuers that take no Wallet Attestation. With a
+/// Wallet Attestation the key is this installation's instance key for that issuer
+/// (`WalletInstanceKeyStore`), because the issuer tells wallet instances apart by `cnf.jwk`.
 nonisolated struct WalletDPoPKey: Sendable {
     let publicJWK: PublicJWK
-    private let privateKey: P256.Signing.PrivateKey
+    /// ES256 over the message, raw `r || s`.
+    private let sign: @Sendable (Data) throws -> Data
 
     init() throws {
         let key = P256.Signing.PrivateKey()
-        guard let jwk = PublicJWK(x963: key.publicKey.x963Representation) else {
+        try self.init(x963PublicKey: key.publicKey.x963Representation) { message in
+            try key.signature(for: message).rawRepresentation
+        }
+    }
+
+    init(x963PublicKey: Data, sign: @escaping @Sendable (Data) throws -> Data) throws {
+        guard let jwk = PublicJWK(x963: x963PublicKey) else {
             throw WalletError.keyUnavailable("The DPoP public key could not be read.")
         }
-        privateKey = key
         publicJWK = jwk
+        self.sign = sign
     }
 
     /// Makes a proof for the exact request method and URL. `ath` is included only when presenting
@@ -54,7 +65,7 @@ nonisolated struct WalletDPoPKey: Sendable {
             "jwk": publicJWK.proofMembers,
         ]
         return try JWS.make(header: header, payload: payload) { message in
-            try privateKey.signature(for: message).rawRepresentation
+            try sign(message)
         }
     }
 
@@ -77,7 +88,7 @@ nonisolated struct WalletDPoPKey: Sendable {
         return try JWS.make(
             header: ["typ": "oauth-client-attestation-pop+jwt", "alg": "ES256"],
             payload: payload) { message in
-                try privateKey.signature(for: message).rawRepresentation
+                try sign(message)
             }
     }
 }

@@ -71,6 +71,7 @@ struct AuthrimKeyringApp: App {
                 keyAttestationTrustSource: CompositeKeyAttestation(
                     providers: [eudiTestProvider, haip.keyAttestation], trust: [eudiTestProvider, haip.keyAttestationTrust]),
                 walletAttestationProvider: CompositeWalletAttestationProvider(providers: [eudiTestWalletProvider, haip.walletAttestation]),
+                instanceKeys: KeychainWalletInstanceKeyStore(),
                 issuerCertificateTrustSource: CompositeIssuerTrust(sources: [eudiTestIssuerTrust, haip.issuerTrust]),
                 redirectURI: deployment.redirectURI)
             statusTrust = CompositeIssuerTrust(sources: [eudiTestIssuerTrust, haip.issuerTrust])
@@ -81,6 +82,7 @@ struct AuthrimKeyringApp: App {
                 store: store, keyAttestationProvider: eudiTestProvider,
                 keyAttestationTrustSource: eudiTestProvider,
                 walletAttestationProvider: eudiTestWalletProvider,
+                instanceKeys: KeychainWalletInstanceKeyStore(),
                 issuerCertificateTrustSource: eudiTestIssuerTrust)
         }
         var developer: DeveloperIssuersModel?

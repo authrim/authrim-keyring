@@ -277,4 +277,10 @@ final class FlakyDeleteStore: CredentialStore, @unchecked Sendable {
         // Not the identity credential's entry: none of its special handling applies.
         #expect(!IdentityCredential.isWalletInitiated(offer: offer))
     }
+
+    @Test func onlyTheAdministratorCredentialLeadsWithItsConfirmationCode() {
+        #expect(IdentityCredentialTests.stored(vct: AuthrimCATrustSource.adminVCT).issuerShowsConfirmationCode)
+        #expect(!IdentityCredentialTests.stored(vct: AuthrimCATrustSource.identityVCT).issuerShowsConfirmationCode)
+        #expect(!IdentityCredentialTests.stored(vct: "urn:eudi:pid:1").issuerShowsConfirmationCode)
+    }
 }

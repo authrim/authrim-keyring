@@ -4,9 +4,25 @@ import Testing
 @testable import AuthrimKeyring
 
 nonisolated private struct IdentityWalletProvider: WalletAttestationProvider {
+    var attested: Box<[[String: String]]>?
     func supports(issuer: URL) -> Bool { issuer.absoluteString == TestIssuer.base }
     func attestation(for clientKey: PublicJWK, issuer: URL) async throws -> WalletClientAttestation {
-        WalletClientAttestation(jwt: "stub-wallet-attestation", clientID: "keyring-ios")
+        attested?.value.append(clientKey.proofMembers)
+        return WalletClientAttestation(jwt: "stub-wallet-attestation", clientID: "keyring-ios")
+    }
+}
+
+/// One key per issuer for the life of the test, as the Keychain store gives on a device.
+nonisolated private final class MemoryInstanceKeys: WalletInstanceKeyStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys: [URL: WalletDPoPKey] = [:]
+    func key(for issuer: URL) throws -> WalletDPoPKey {
+        try lock.withLock {
+            if let key = keys[issuer] { return key }
+            let key = try WalletDPoPKey()
+            keys[issuer] = key
+            return key
+        }
     }
 }
 
@@ -152,7 +168,10 @@ struct AuthrimIdentityIssuanceTests {
     }
 
     @MainActor
-    private func harness(store: (any CredentialStore)? = nil) throws -> Harness {
+    private func harness(
+        store: (any CredentialStore)? = nil, instanceKeys: (any WalletInstanceKeyStore)? = nil,
+        attested: Box<[[String: String]]>? = nil
+    ) throws -> Harness {
         let pinned = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
         let keyScalar = try #require(Data(base64Encoded: KeyAttestationVerifierTests.scalar))
         let keyRoot = try #require(Data(base64Encoded: KeyAttestationVerifierTests.root))
@@ -170,7 +189,8 @@ struct AuthrimIdentityIssuanceTests {
             now: { Date() }, languages: { ["en"] },
             keyAttestationProvider: IdentityKeyProvider(scalar: keyScalar),
             keyAttestationTrustSource: IdentityKeyTrust(root: keyRoot),
-            walletAttestationProvider: IdentityWalletProvider(),
+            walletAttestationProvider: IdentityWalletProvider(attested: attested),
+            instanceKeys: instanceKeys,
             // The build's trust source with its default types, as the app configures it.
             issuerCertificateTrustSource: AuthrimCATrustSource(roots: [pinned]),
             authorizationBrowser: browser, redirectURI: Self.redirect, credentialRetryDelay: .milliseconds(1))
@@ -192,6 +212,22 @@ struct AuthrimIdentityIssuanceTests {
     }
 
     // MARK: Issuance
+
+    /// The issuer keeps one credential per wallet instance and knows the instance by the attested key.
+    @Test @MainActor func asksAgainWithTheSameInstanceKey() async throws {
+        try stubServer()
+        let attested = Box<[[String: String]]>([])
+        let h = try harness(instanceKeys: MemoryInstanceKeys(), attested: attested)
+        _ = try await h.client.issue(try await h.client.preview(offer: h.offer), transactionCode: nil)
+        _ = try await h.client.issue(try await h.client.preview(offer: h.offer), transactionCode: nil)
+        #expect(attested.value.count == 2 && attested.value[0] == attested.value[1])
+
+        // Without a store every session has its own key (issuers that are not attested, and tests).
+        let fresh = Box<[[String: String]]>([])
+        let other = try harness(attested: fresh)
+        _ = try await other.client.issue(try await other.client.preview(offer: other.offer), transactionCode: nil)
+        #expect(fresh.value.count == 1 && fresh.value[0] != attested.value[0])
+    }
 
     @Test @MainActor func issuesTheIdentityCredentialWithoutSubAndTrustsItsChain() async throws {
         try stubServer()

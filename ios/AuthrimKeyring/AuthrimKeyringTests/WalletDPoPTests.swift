@@ -53,4 +53,16 @@ struct WalletDPoPTests {
         let localURL = try #require(URL(string: "https://localhost/credential"))
         #expect(throws: WalletError.self) { try key.proof(method: "POST", url: localURL) }
     }
+
+    @Test func keychainInstanceKeyIsStablePerIssuerAndSigns() throws {
+        let store = KeychainWalletInstanceKeyStore()
+        let one = try #require(URL(string: "https://instance-\(UUID().uuidString).example.com"))
+        let two = try #require(URL(string: "https://instance-\(UUID().uuidString).example.com"))
+        let first = try store.key(for: one)
+        #expect(try store.key(for: one).publicJWK == first.publicJWK)
+        #expect(try store.key(for: two).publicJWK != first.publicJWK)
+        let url = try #require(URL(string: "https://authorization.example.com/token"))
+        let proof = try #require(JWS.parse(try store.key(for: one).proof(method: "POST", url: url)))
+        #expect(JWS.verifyES256(proof, with: try #require(first.publicJWK.cryptoKey)))
+    }
 }

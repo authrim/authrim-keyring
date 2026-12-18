@@ -1,12 +1,23 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import Observation
 import Security
 import UIKit
 
 /// The authorization response is delivered only to the authentication session that opened the page.
 nonisolated protocol AuthorizationBrowser: Sendable {
     @MainActor func authorize(_ url: URL, redirectURI: URL) async throws -> URL
+}
+
+/// Whether the system sign-in page is open. The app lock reads it: taking the screens away under
+/// that page closes it without a word to the app, and a person who leaves to read a sign-in code
+/// in their mail would come back to a request that never ends.
+@MainActor @Observable
+final class AuthorizationActivity {
+    static let shared = AuthorizationActivity()
+    private(set) var isActive = false
+    fileprivate func set(_ active: Bool) { isActive = active }
 }
 
 @MainActor
@@ -54,6 +65,7 @@ final class SystemAuthorizationBrowser: NSObject, AuthorizationBrowser, ASWebAut
                 self.continuation = continuation
                 activeSession = session
                 anchor = window
+                AuthorizationActivity.shared.set(true)
                 if !session.start() {
                     finish(.failure(WalletError.network("The authorization page could not be opened.")))
                 }
@@ -93,6 +105,7 @@ final class SystemAuthorizationBrowser: NSObject, AuthorizationBrowser, ASWebAut
         self.continuation = nil
         activeSession = nil
         anchor = nil
+        AuthorizationActivity.shared.set(false)
         continuation.resume(with: result)
     }
 }

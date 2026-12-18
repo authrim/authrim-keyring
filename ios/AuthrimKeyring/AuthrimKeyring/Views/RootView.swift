@@ -18,11 +18,18 @@ struct RootView: View {
         !hasCompletedOnboarding && !appLock.isEnabled && appLock.canUseDeviceAuthentication
     }
 
+    /// Whether the lock takes the screens away. While the system sign-in page is open they stay,
+    /// under the cover window (which is modal for VoiceOver too): removing them would close that
+    /// page and leave the issuance waiting for an answer that cannot come.
+    private var lockRemovesContent: Bool {
+        appLock.isLocked && !AuthorizationActivity.shared.isActive
+    }
+
     var body: some View {
         Group {
             // Removing the list while locked also dismisses any sheet it presented
             // and keeps codes out of reach of VoiceOver.
-            if appLock.isLocked {
+            if lockRemovesContent {
                 // The cover window appears a moment after launch; until then this
                 // continues the launch screen instead of a blank one.
                 CoverView()
@@ -85,7 +92,7 @@ struct RootView: View {
     /// The pending credential offer, but only while the app is unlocked.
     private var unlockedOffer: Binding<IncomingOffer?> {
         Binding(
-            get: { appLock.isLocked || needsUnlockSetup || wallet.cameraOfferWaitsForAddSheet ? nil : wallet.incomingOffer },
+            get: { lockRemovesContent || needsUnlockSetup || wallet.cameraOfferWaitsForAddSheet ? nil : wallet.incomingOffer },
             set: { value in
                 if let value {
                     wallet.incomingOffer = value

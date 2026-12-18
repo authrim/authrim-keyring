@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Shown after credentials are stored. For a single credential, the holder key code can be compared
-/// with the issuing service when it provides one; matching codes confirm the issuer to the user.
+/// Shown after credentials are stored. The confirmation code leads only for a credential whose issuer
+/// is known to show the same code (the Authrim admin console); matching codes confirm the issuer to
+/// the user. Any other single credential gets a plain receipt.
 struct CredentialIssuedView: View {
     @Environment(WalletModel.self) private var wallet
     let credentials: [StoredCredential]
@@ -22,8 +23,10 @@ struct CredentialIssuedView: View {
         Group {
             if credentials.count == 1 && partialFailure == nil && credential.isIdentityCredential {
                 IdentityCredentialReceipt(credential: credential, onDone: onDone)
-            } else if credentials.count == 1 && partialFailure == nil {
+            } else if credentials.count == 1 && partialFailure == nil && credential.issuerShowsConfirmationCode {
                 singleReceipt
+            } else if credentials.count == 1 && partialFailure == nil {
+                plainReceipt
             } else {
                 multipleReceipt
             }
@@ -96,6 +99,44 @@ struct CredentialIssuedView: View {
             Button("OK") { wallet.lastError = nil }
         } message: {
             Text(wallet.lastError ?? "")
+        }
+    }
+
+    /// For an issuer that shows no code to compare with: the code would only puzzle. It stays in the
+    /// credential's details.
+    private var plainReceipt: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text("Credential Received")
+                        .font(.title2.bold())
+                    Text(credential.credentialName)
+                        .font(.headline)
+                    Text(credential.issuer.walletHost)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+
+                Text("It is saved in your wallet. If the issuer shows a confirmation code, you can compare it from the credential’s details.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding()
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: onDone) {
+                Text("Done").frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding()
+            .background(.bar)
         }
     }
 

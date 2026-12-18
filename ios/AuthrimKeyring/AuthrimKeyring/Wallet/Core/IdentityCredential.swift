@@ -105,6 +105,10 @@ nonisolated enum IdentityCredential {
 extension StoredCredential {
     var isIdentityCredential: Bool { vct == IdentityCredential.vct }
 
+    /// Whether the issuing service shows the confirmation code for the person to compare. Only the
+    /// Authrim admin console does, for the administrator credential.
+    var issuerShowsConfirmationCode: Bool { vct == AuthrimCATrustSource.adminVCT }
+
     /// The text to show for one claim row. The identity credential's `birthdate` is written as a date,
     /// and a structured value (an object or a list) of any credential as readable lines.
     func displayValue(claimID: String, value: String, locale: Locale = .current) -> String {

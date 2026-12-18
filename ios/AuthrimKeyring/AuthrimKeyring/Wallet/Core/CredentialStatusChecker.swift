@@ -26,9 +26,12 @@ nonisolated final class CredentialStatusChecker: Sendable {
         self.now = now
     }
 
+    /// `refetching` reads each list again even inside its refresh interval. It is for the one moment
+    /// the wallet knows a list just changed (the issuer replaced a credential while issuing a new
+    /// one), which a person starts, so an issuer still cannot make the wallet poll.
     /// `@concurrent`: the fetch, certificate checks and decompression stay off the main actor.
     @concurrent
-    func check(_ credentials: [StoredCredential]) async -> [UUID: CredentialStatusOutcome] {
+    func check(_ credentials: [StoredCredential], refetching: Bool = false) async -> [UUID: CredentialStatusOutcome] {
         var outcomes: [UUID: CredentialStatusOutcome] = [:]
         var pending: [ListKey: [(credential: StoredCredential, reference: StatusReference)]] = [:]
         for credential in credentials {
@@ -43,7 +46,7 @@ nonisolated final class CredentialStatusChecker: Sendable {
             }
         }
         for (key, members) in pending {
-            let result = await lists.list(for: key, now: now()) { await self.load(key) }
+            let result = await lists.list(for: key, now: now(), refetching: refetching) { await self.load(key) }
             for member in members {
                 outcomes[member.credential.id] = Self.outcome(of: result, index: member.reference.index)
             }
@@ -112,10 +115,10 @@ private actor StatusListCache {
     private var inFlight: [ListKey: Task<Result<VerifiedStatusList, CredentialStatusUnknownReason>, Never>] = [:]
 
     func list(
-        for key: ListKey, now: Date,
+        for key: ListKey, now: Date, refetching: Bool = false,
         load: @escaping @Sendable () async -> Result<VerifiedStatusList, CredentialStatusUnknownReason>
     ) async -> Result<VerifiedStatusList, CredentialStatusUnknownReason> {
-        if let entry = entries[key], now < entry.nextFetch {
+        if !refetching, let entry = entries[key], now < entry.nextFetch {
             // A list past its own expiry is no longer believed, even inside the refresh interval.
             if case .success(let list) = entry.result, list.expiresAt <= now {
                 return .failure(.invalidList("the cached list has expired"))

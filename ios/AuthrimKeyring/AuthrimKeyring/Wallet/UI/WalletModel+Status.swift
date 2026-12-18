@@ -1,7 +1,9 @@
 import Foundation
 
 /// Checking whether issuers revoked or suspended the credentials on this device. It runs in the
-/// background, never asks for Face ID (no holder key is used) and never removes anything.
+/// background and never asks for Face ID (no holder key is used). It removes nothing, with one
+/// exception: an identity credential the issuer replaced while issuing a new one
+/// (`removeIdentityCredentialsReplaced`).
 extension WalletModel {
     /// A cheap guard only: a credential read less than this long ago is not handed to the checker. It is
     /// the shortest refresh interval the checker ever uses, so it never delays the checker's own schedule
@@ -64,5 +66,40 @@ extension WalletModel {
     func blockingError(for credential: StoredCredential) -> WalletError? {
         let current = credentials.first { $0.id == credential.id } ?? credential
         return current.statusCheck.map(\.value).flatMap { $0.blocksUse ? WalletError.credentialStatus($0) : nil }
+    }
+
+    /// Removes the identity credentials the issuer revoked when it issued `issued`.
+    ///
+    /// The issuer keeps one identity credential per person and wallet, and revokes the earlier one as
+    /// it issues the next. The credential names no subject, so the wallet cannot tell from the claims
+    /// alone which older one that was once a name or a date of birth has changed
+    /// (`IdentityCredential.superseded` needs them to agree). The issuer's own status list says it:
+    /// an older credential of the same issuer and type that was usable until now and is revoked right
+    /// after this issuance is the one that was replaced. One that was already known to be revoked
+    /// stays for the person to remove, and so does anything when the list cannot be read.
+    ///
+    /// `before` is the list as it was before the issuance: reloading it starts a status check of its
+    /// own, which may mark the replaced credential first, and "usable until now" is judged on what
+    /// was known before.
+    func removeIdentityCredentialsReplaced(by issued: [StoredCredential], among before: [StoredCredential]) async {
+        guard let statusChecker else { return }
+        let new = issued.filter(\.isIdentityCredential)
+        let issuedIDs = Set(issued.map(\.id))
+        let candidates = before.filter { old in
+            !issuedIDs.contains(old.id) && !old.isExpired && !old.isBlockedByIssuer
+                && new.contains { $0.issuer == old.issuer && $0.vct == old.vct && old.issuedAt <= $0.issuedAt }
+        }
+        guard !candidates.isEmpty else { return }
+        let outcomes = await statusChecker.check(candidates, refetching: true)
+        applyStatuses(outcomes)
+        var removed = false
+        for old in candidates {
+            guard case .known(.revoked, _) = outcomes[old.id],
+                  let current = credentials.first(where: { $0.id == old.id }), current.isBlockedByIssuer
+            else { continue }
+            // A failure leaves the card, marked as revoked.
+            if (try? store.delete(current)) != nil { removed = true }
+        }
+        if removed { load() }
     }
 }

@@ -90,11 +90,13 @@ final class CredentialOfferFlow {
         }
         do {
             let selected = preview.credentials.map(\.id).filter { selectedConfigurationIds.contains($0) }
+            let before = wallet.credentials
             let credentials = try await wallet.issuance.issueAll(
                 preview, selectedConfigurationIds: selected, transactionCode: code)
             transactionCode = ""
             wallet.load()
             phase = .issued(credentials, partialFailure: nil)
+            await wallet.removeIdentityCredentialsReplaced(by: credentials, among: before)
         } catch let partial as PartialIssuanceError {
             transactionCode = ""
             wallet.load()

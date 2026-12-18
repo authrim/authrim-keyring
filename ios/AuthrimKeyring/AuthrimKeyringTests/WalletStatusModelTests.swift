@@ -42,6 +42,39 @@ struct WalletStatusModelTests {
         #expect(store.items.count == 3)
     }
 
+    @Test func anIdentityCredentialTheIssuerReplacedIsRemovedAfterIssuance() async throws {
+        let vct = IdentityCredential.vct
+        let valid = CredentialStatusRecord(value: .valid, checkedAt: clock.value, listIssuedAt: clock.value.addingTimeInterval(-7_200))
+        let known = CredentialStatusRecord(value: .revoked, checkedAt: clock.value, listIssuedAt: clock.value.addingTimeInterval(-7_200))
+        let earlier = clock.value.addingTimeInterval(-3_600)
+        // Replaced now (a changed date of birth, so the claims do not match the new one).
+        let replaced = try StatusListFixture.credential(index: 1, vct: vct, statusCheck: valid, issuedAt: earlier)
+        // Another person's, still valid; one already known to be revoked; one of another type.
+        let other = try StatusListFixture.credential(index: 2, vct: vct, statusCheck: valid, issuedAt: earlier)
+        let alreadyRevoked = try StatusListFixture.credential(index: 3, vct: vct, statusCheck: known, issuedAt: earlier)
+        let otherType = try StatusListFixture.credential(index: 4, vct: "https://authrim.com/credentials/admin/v1", statusCheck: valid, issuedAt: earlier)
+        let new = try StatusListFixture.credential(index: 5, vct: vct, issuedAt: clock.value)
+        StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1, 3: 1, 4: 1])))
+        let store = MemoryStore()
+        let model = model([replaced, other, alreadyRevoked, otherType, new], store: store)
+        await model.removeIdentityCredentialsReplaced(by: [new], among: [replaced, other, alreadyRevoked, otherType])
+        let left = Set(store.items.map(\.id))
+        #expect(left == [other.id, alreadyRevoked.id, otherType.id, new.id])
+        #expect(Set(model.credentials.map(\.id)) == left)
+    }
+
+    @Test func nothingIsRemovedAfterIssuanceWhenTheListCannotBeRead() async throws {
+        let vct = IdentityCredential.vct
+        let valid = CredentialStatusRecord(value: .valid, checkedAt: clock.value, listIssuedAt: clock.value)
+        let old = try StatusListFixture.credential(index: 1, vct: vct, statusCheck: valid, issuedAt: clock.value.addingTimeInterval(-3_600))
+        let new = try StatusListFixture.credential(index: 5, vct: vct, issuedAt: clock.value)
+        StubURLProtocol.on("GET", StatusListFixture.listURI) { _ in .init(status: 500) }
+        let store = MemoryStore()
+        let model = model([old, new], store: store)
+        await model.removeIdentityCredentialsReplaced(by: [new], among: [old])
+        #expect(store.items.count == 2 && model.credentials.count == 2)
+    }
+
     @Test func aFailedCheckChangesNothingAndDeletesNothing() async throws {
         let record = CredentialStatusRecord(value: .valid, checkedAt: clock.value.addingTimeInterval(-7_200), listIssuedAt: clock.value.addingTimeInterval(-7_200))
         let credential = try StatusListFixture.credential(index: 1, statusCheck: record)

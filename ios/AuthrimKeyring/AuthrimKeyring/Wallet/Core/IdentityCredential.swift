@@ -105,9 +105,10 @@ nonisolated enum IdentityCredential {
 extension StoredCredential {
     var isIdentityCredential: Bool { vct == IdentityCredential.vct }
 
-    /// The text to show for one claim row. Only the identity credential's `birthdate` is reformatted.
+    /// The text to show for one claim row. The identity credential's `birthdate` is written as a date,
+    /// and a structured value (an object or a list) of any credential as readable lines.
     func displayValue(claimID: String, value: String, locale: Locale = .current) -> String {
-        guard isIdentityCredential, Self.birthdateRowIDs.contains(claimID) else { return value }
+        guard isIdentityCredential, Self.birthdateRowIDs.contains(claimID) else { return ClaimValueText.readable(value) }
         return IdentityCredential.birthdateText(value, locale: locale) ?? value
     }
 
@@ -150,17 +151,36 @@ nonisolated struct TestIssuerEntry: Identifiable, Sendable, Hashable {
     let credentialName: String
     let issuer: URL
     let configurationId: String
+    let category: EUDITestMode.Category
 
     var offer: String? {
         WalletInitiatedOffer.make(issuer: issuer, configurationId: configurationId, scheme: "openid-credential-offer")
     }
 
-    /// The EUDI reference issuer's PID as an SD-JWT VC.
-    static let eudiPID = TestIssuerEntry(
-        id: "eudi-pid", name: "EUDI reference issuer", credentialName: "PID (SD-JWT VC)",
-        issuer: URL(string: "https://issuer.eudiw.dev")!, configurationId: "eu.europa.ec.eudi.pid_vc_sd_jwt")
+    /// The EUDI reference issuer's SD-JWT VC credentials, in the groups Settings switches on and off.
+    static let eudi: [TestIssuerEntry] = [
+        eudi("pid", "PID", "eu.europa.ec.eudi.pid_vc_sd_jwt", .pid),
+        eudi("ehic", "EHIC", "eu.europa.ec.eudi.ehic_sd_jwt_vc", .pubEAA),
+        eudi("hiid", "Health ID", "eu.europa.ec.eudi.hiid_sd_jwt_vc", .pubEAA),
+        eudi("iban", "IBAN", "eu.europa.ec.eudi.iban_sd_jwt_vc", .other),
+        eudi("msisdn", "MSISDN", "eu.europa.ec.eudi.msisdn_sd_jwt_vc", .other),
+        eudi("pda1", "PDA1", "eu.europa.ec.eudi.pda1_sd_jwt_vc", .other),
+        eudi("por", "Power of Representation", "eu.europa.ec.eudi.por_sd_jwt_vc", .other),
+        eudi("tax", "Tax Number", "eu.europa.ec.eudi.tax_sd_jwt_vc", .other),
+        eudi("tax-residency", "Tax Residency", "eu.europa.ec.eudi.tax_residency_vc_sd_jwt", .other),
+        eudi("diploma", "Diploma", "eu.europa.ec.eudi.diploma_vc_sd_jwt", .other),
+        eudi("learning", "Learning Credential", "eu.europa.ec.eudi.learning_credential_vc_sd_jwt", .other),
+    ]
+
+    static var eudiPID: TestIssuerEntry { eudi[0] }
+
+    private static func eudi(_ id: String, _ name: String, _ configurationId: String, _ category: EUDITestMode.Category) -> TestIssuerEntry {
+        TestIssuerEntry(
+            id: "eudi-" + id, name: "EUDI reference issuer", credentialName: name,
+            issuer: URL(string: "https://issuer.eudiw.dev")!, configurationId: configurationId, category: category)
+    }
 
     static func available(isEnabled: (EUDITestMode.Category) -> Bool = { EUDITestMode.isEnabled($0) }) -> [TestIssuerEntry] {
-        isEnabled(.pid) ? [eudiPID] : []
+        eudi.filter { isEnabled($0.category) }
     }
 }

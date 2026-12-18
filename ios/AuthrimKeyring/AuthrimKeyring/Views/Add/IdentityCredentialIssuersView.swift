@@ -6,6 +6,24 @@ struct IdentityCredentialIssuersView: View {
     @Environment(WalletModel.self) private var wallet
     let onStarted: () -> Void
 
+    @State private var expandedTestIssuers: Set<URL> = []
+
+    private var testIssuerGroups: [(issuer: URL, name: String, entries: [TestIssuerEntry])] {
+        var order: [URL] = []
+        var groups: [URL: [TestIssuerEntry]] = [:]
+        for entry in wallet.testIssuerEntries {
+            if groups[entry.issuer] == nil { order.append(entry.issuer) }
+            groups[entry.issuer, default: []].append(entry)
+        }
+        return order.map { (issuer: $0, name: groups[$0]?.first?.name ?? $0.walletHost, entries: groups[$0] ?? []) }
+    }
+
+    private func isExpanded(_ issuer: URL) -> Binding<Bool> {
+        Binding(
+            get: { expandedTestIssuers.contains(issuer) },
+            set: { if $0 { expandedTestIssuers.insert(issuer) } else { expandedTestIssuers.remove(issuer) } })
+    }
+
     var body: some View {
         List {
             if !wallet.identityCredentialIssuers.isEmpty {
@@ -42,32 +60,39 @@ struct IdentityCredentialIssuersView: View {
             }
             if !wallet.testIssuerEntries.isEmpty {
                 Section {
-                    ForEach(wallet.testIssuerEntries) { entry in
-                        Button {
-                            wallet.startTestIssuer(entry)
-                            onStarted()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.name)
-                                    Text(verbatim: "\(entry.credentialName) · \(entry.issuer.walletHost)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                    // One row per issuer, closed at first: a test issuer can offer many credentials.
+                    ForEach(testIssuerGroups, id: \.issuer) { group in
+                        DisclosureGroup(isExpanded: isExpanded(group.issuer)) {
+                            ForEach(group.entries) { entry in
+                                Button {
+                                    wallet.startTestIssuer(entry)
+                                    onStarted()
+                                } label: {
+                                    HStack {
+                                        Text(verbatim: entry.credentialName)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .contentShape(.rect)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityHidden(true)
+                                .buttonStyle(.plain)
                             }
-                            .contentShape(.rect)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: group.name)
+                                Text("\(group.issuer.walletHost) · \(group.entries.count) credentials")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
                 } header: {
                     Text("Test Issuer")
                 } footer: {
-                    Text("For interoperability testing only. The credential holds made-up data, and Keyring does not vouch for a test issuer. Turn these off in Settings.")
+                    Text("For interoperability testing only. The credential holds made-up data, and Keyring does not vouch for a test issuer. Turn these off in Settings > Developer.")
                 }
             }
         }

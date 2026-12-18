@@ -260,6 +260,11 @@ final class FlakyDeleteStore: CredentialStore, @unchecked Sendable {
     @Test func theEUDITestEntryIsAnOrdinaryOfferShownOnlyWhileItsTestModeIsOn() throws {
         #expect(TestIssuerEntry.available(isEnabled: { _ in false }).isEmpty)
         #expect(TestIssuerEntry.available(isEnabled: { $0 == .pid }) == [.eudiPID])
+        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pubEAA }).map(\.id) == ["eudi-ehic", "eudi-hiid"])
+        #expect(TestIssuerEntry.available(isEnabled: { _ in true }).count == 11)
+        #expect(Set(TestIssuerEntry.eudi.map(\.id)).count == 11)
+        #expect(Set(TestIssuerEntry.eudi.map(\.configurationId)).count == 11)
+        for entry in TestIssuerEntry.eudi { #expect(entry.offer != nil) }
         let offer = try #require(TestIssuerEntry.eudiPID.offer)
         guard case .inline(let data)? = try? CredentialOfferParser.source(of: offer) else {
             Issue.record("not an inline offer")

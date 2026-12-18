@@ -10,10 +10,6 @@ struct SettingsView: View {
     @Environment(DeveloperIssuersModel.self) private var developerIssuers: DeveloperIssuersModel?
     @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
     @AppStorage(DemoMode.key) private var isDemoModeOn = false
-    @AppStorage(EUDITestMode.enabledKey) private var isEUDITestModeOn = EUDITestMode.isOnByDefault
-    @AppStorage(EUDITestMode.pidKey) private var isEUDITestPIDOn = true
-    @AppStorage(EUDITestMode.pubEAAKey) private var isEUDITestPubEAAOn = true
-    @AppStorage(EUDITestMode.otherKey) private var isEUDITestOtherOn = true
     @State private var isConfirmingDeleteAll = false
     @State private var isConfirmingSyncOff = false
     @State private var isExporting = false
@@ -140,28 +136,25 @@ struct SettingsView: View {
                     Text("Shows made-up passkeys, codes and credentials in place of yours, to show the app to someone. Your own are kept as they are. While it is on, adding, sync and backups are turned off.")
                 }
 
-                Section {
-                    Toggle("EUDI Wallet (test)", isOn: $isEUDITestModeOn)
-                    if isEUDITestModeOn {
-                        Toggle("PID", isOn: $isEUDITestPIDOn)
-                        Toggle("PubEAA (EHIC, Health ID)", isOn: $isEUDITestPubEAAOn)
-                        Toggle("Other SD-JWT credentials", isOn: $isEUDITestOtherOn)
-                    }
-                } footer: {
-                    Text("Uses pinned certificates for the EUDI reference issuer only. The test trust policy does not verify the EUDI trusted list or certify the issuer. Certificate chains, signatures and expiry are still checked.")
-                }
-
-                if developerIssuers != nil {
+                // Always there: the test-issuer switches live in it even when this build has no
+                // wallet provider and so no issuer of your own can be added.
+                do {
                     Section {
                         NavigationLink {
-                            DeveloperSettingsView()
+                            if developerIssuers != nil {
+                                DeveloperSettingsView()
+                            } else {
+                                Form { EUDITestSettingsSection() }
+                                    .navigationTitle("Developer")
+                                    .navigationBarTitleDisplayMode(.inline)
+                            }
                         } label: {
                             Label("Developer", systemImage: "hammer")
                         }
                         // It changes which issuers the user's own wallet accepts.
                         .disabled(isDemoModeOn)
                     } footer: {
-                        Text("Add your own Authrim deployment as a credential issuer, to try Keyring with it.")
+                        Text("Add your own Authrim deployment as a credential issuer, or turn on test issuers, to try Keyring with them.")
                     }
                 }
             }

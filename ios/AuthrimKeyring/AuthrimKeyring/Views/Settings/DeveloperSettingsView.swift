@@ -42,6 +42,8 @@ struct DeveloperSettingsView: View {
                 }
             }
 
+            EUDITestSettingsSection()
+
             Section {
                 ForEach(model.builtInIssuers, id: \.self) { issuer in
                     Text(issuer)
@@ -275,3 +277,35 @@ struct AddDeveloperIssuerView: View {
         return Text(verbatim: error.localizedDescription)
     }
 }
+
+/// The switches of the EUDI reference issuer test mode. For interoperability testing, so they sit
+/// in Developer and not in the main settings.
+struct EUDITestSettingsSection: View {
+    @AppStorage(EUDITestMode.enabledKey) private var isOn = EUDITestMode.isOnByDefault
+    @AppStorage(EUDITestMode.pidKey) private var isPIDOn = true
+    @AppStorage(EUDITestMode.pubEAAKey) private var isPubEAAOn = true
+    @AppStorage(EUDITestMode.otherKey) private var isOtherOn = true
+
+    var body: some View {
+        Section {
+            Toggle("EUDI Wallet (test)", isOn: $isOn)
+            if isOn {
+                // The three kinds belong to the switch above: indented, smaller, and the
+                // separator starts at the indent so the group reads as one.
+                Group {
+                    Toggle("PID", isOn: $isPIDOn)
+                    Toggle("PubEAA (EHIC, Health ID)", isOn: $isPubEAAOn)
+                    Toggle("Other SD-JWT credentials", isOn: $isOtherOn)
+                }
+                .font(.subheadline)
+                .padding(.leading, 20)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 20 }
+            }
+        } header: {
+            Text("Test Issuers")
+        } footer: {
+            Text("Uses pinned certificates for the EUDI reference issuer only. The test trust policy does not verify the EUDI trusted list or certify the issuer. Certificate chains, signatures and expiry are still checked.")
+        }
+    }
+}
+

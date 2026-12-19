@@ -95,6 +95,42 @@ struct IdentityCredentialIssuersView: View {
                     Text("For interoperability testing only. The credential holds made-up data, and Keyring does not vouch for a test issuer. Turn these off in Settings > Developer.")
                 }
             }
+            if !wallet.walletInitiatedShortcuts.isEmpty {
+                Section {
+                    ForEach(wallet.walletInitiatedShortcuts) { shortcut in
+                        Button {
+                            wallet.startWalletInitiatedShortcut(shortcut)
+                            onStarted()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: shortcut.configurationId)
+                                    Text(verbatim: shortcut.issuer.absoluteString.replacingOccurrences(of: "https://", with: ""))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button("Delete", role: .destructive) {
+                                wallet.removeWalletInitiatedShortcut(shortcut)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Saved Shortcuts")
+                } footer: {
+                    Text("Added in Settings > Developer. Swipe left to remove.")
+                }
+            }
         }
         .navigationTitle("Identity Credential")
         .navigationBarTitleDisplayMode(.inline)

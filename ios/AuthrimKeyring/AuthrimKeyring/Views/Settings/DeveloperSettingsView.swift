@@ -11,6 +11,7 @@ struct DeveloperSettingsView: View {
     @State private var failure: String?
     @State private var walletInitiatedIssuer = ""
     @State private var walletInitiatedConfigID = "eu.europa.ec.eudi.pid.1"
+    @State private var shortcutAddedFeedback = false
 
     var body: some View {
         Form {
@@ -72,11 +73,25 @@ struct DeveloperSettingsView: View {
                     walletInitiatedIssuer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || walletInitiatedConfigID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
+                Button("Add to Identity Credential List", systemImage: "plus.circle") {
+                    addWalletInitiatedShortcut()
+                }
+                .disabled(
+                    walletInitiatedIssuer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || walletInitiatedConfigID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+                if shortcutAddedFeedback {
+                    Label("Added to Identity Credential", systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Wallet-Initiated Issuance")
             } footer: {
-                Text("Starts an OpenID4VCI authorization code flow directly from Keyring using the issuer URL and credential configuration ID (for OIDF Conformance Suite and developer testing).")
+                Text("Starts an OpenID4VCI authorization code flow directly from Keyring using the issuer URL and credential configuration ID, or saves it as a shortcut in Get an Identity Credential.")
             }
+            .onChange(of: walletInitiatedIssuer) { _, _ in shortcutAddedFeedback = false }
+            .onChange(of: walletInitiatedConfigID) { _, _ in shortcutAddedFeedback = false }
 
             Section {
                 ForEach(model.builtInIssuers, id: \.self) { issuer in
@@ -152,6 +167,22 @@ struct DeveloperSettingsView: View {
             return
         }
         wallet.startWalletInitiatedIssuance(issuer: url, configurationId: trimmedConfig)
+    }
+
+    private func addWalletInitiatedShortcut() {
+        let trimmedIssuer = walletInitiatedIssuer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedConfig = walletInitiatedConfigID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = try? IssuerMetadata.issuerURL(trimmedIssuer) else {
+            failure = String(localized: "Enter a valid https issuer URL.")
+            return
+        }
+        guard !trimmedConfig.isEmpty else {
+            failure = String(localized: "Enter a credential configuration ID.")
+            return
+        }
+        if wallet.addWalletInitiatedShortcut(issuer: url, configurationId: trimmedConfig) != nil {
+            shortcutAddedFeedback = true
+        }
     }
 
     private func remove(_ entry: DeveloperIssuer) {

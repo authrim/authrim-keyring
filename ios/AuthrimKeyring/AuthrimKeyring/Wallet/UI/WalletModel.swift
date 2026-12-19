@@ -70,7 +70,8 @@ final class WalletModel {
     var identityCredentialIssuers: [URL] {
         guard developerIssuers != nil else { return [] }
         var seen = Set<String>()
-        let all = builtInIssuers + (developerIssuers?.all.compactMap(\.issuerURL) ?? [])
+        let developerOrigins = (developerIssuers?.all.compactMap(\.issuerURL) ?? []).filter { $0.path.isEmpty }
+        let all = builtInIssuers + developerOrigins
         return all.filter { seen.insert($0.absoluteString).inserted }
     }
 
@@ -78,6 +79,17 @@ final class WalletModel {
     func startIdentityCredential(issuer: URL) {
         guard identityCredentialIssuers.contains(issuer), let offer = IdentityCredential.offer(issuer: issuer) else { return }
         receiveCameraOffer(offer)
+    }
+
+    /// Starts a wallet-initiated issuance flow for an arbitrary issuer and credential configuration ID
+    /// (used from Settings > Developer for OIDF Conformance Suite and developer testing).
+    func startWalletInitiatedIssuance(issuer: URL, configurationId: String) {
+        let trimmed = configurationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let offer = WalletInitiatedOffer.make(
+                issuer: issuer, configurationId: trimmed, scheme: "openid-credential-offer")
+        else { return }
+        receiveOffer(offer)
     }
 
     /// The public test issuers the wallet can ask itself, while their test mode is on.

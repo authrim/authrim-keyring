@@ -36,15 +36,22 @@ nonisolated enum DeveloperIssuerProblem: Error, Equatable {
 nonisolated enum DeveloperIssuerRules {
     static let limit = 8
 
-    /// The identifier as typed: https, a public host in lowercase, and nothing after it (no port, no
-    /// path, no query, no fragment). A sign-in request names its issuer by host alone, so an entry
-    /// has to be the whole host: with a path it would also answer for another issuer on that host.
+    /// The identifier as typed: https, a public host in lowercase, no port, no query, no fragment,
+    /// and either no path (origin-only, e.g. an Authrim deployment) or a normalized path (e.g. an
+    /// OIDF Conformance Suite issuer such as `https://www.certification.openid.net/test/a/<alias>/`).
+    /// Origin-only entries also answer host-scoped sign-in requests; path-bearing entries are scoped
+    /// strictly to exact issuer URL matches.
     static func issuer(_ text: String) throws -> String {
         let entry = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = URL(string: entry), (try? WalletHTTP.requireHTTPS(parsed, "The issuer")) != nil,
-              parsed.absoluteString == entry, !entry.hasSuffix("/"), parsed.query == nil, parsed.fragment == nil,
-              parsed.port == nil, parsed.path.isEmpty, let host = parsed.host, host == host.lowercased(),
-              entry == "https://" + host
+        guard let parsed = URL(string: entry),
+              let components = URLComponents(url: parsed, resolvingAgainstBaseURL: false),
+              (try? WalletHTTP.requireHTTPS(parsed, "The issuer")) != nil,
+              parsed.absoluteString == entry, components.query == nil, components.fragment == nil,
+              components.port == nil, components.user == nil, components.password == nil,
+              let host = components.host, host == host.lowercased(),
+              entry.hasPrefix("https://" + host),
+              entry != "https://" + host + "/",
+              (try? IssuerMetadata.issuerURL(entry)) != nil
         else { throw DeveloperIssuerProblem.invalidIssuer }
         return entry
     }
@@ -53,11 +60,20 @@ nonisolated enum DeveloperIssuerRules {
     static func check(issuer: String, existing: [DeveloperIssuer], builtIn: Set<String>) throws {
         guard !builtIn.contains(issuer) else { throw DeveloperIssuerProblem.builtInIssuer }
         guard !existing.contains(where: { $0.issuer == issuer }) else { throw DeveloperIssuerProblem.duplicateIssuer }
-        // The build may list an issuer with a path. Its host is still taken: the added root would
-        // otherwise be offered for that issuer's sign-in requests too.
-        let host = URL(string: issuer)?.host?.lowercased()
-        let taken = builtIn.union(existing.map(\.issuer)).compactMap { URL(string: $0)?.host?.lowercased() }
-        guard let host, !taken.contains(host) else { throw DeveloperIssuerProblem.sameHostAsAnotherIssuer }
+        // An origin-only entry answers host-scoped sign-in requests, so it cannot share a host with
+        // any other issuer (built-in or developer). Distinct path-bearing issuers on the same host
+        // (such as separate OIDF Conformance Suite aliases) may coexist as long as no origin-only
+        // issuer claims that host.
+        guard let parsed = URL(string: issuer), let host = parsed.host?.lowercased() else {
+            throw DeveloperIssuerProblem.invalidIssuer
+        }
+        let isOriginOnly = parsed.path.isEmpty
+        let allExisting = builtIn.union(existing.map(\.issuer)).compactMap(URL.init(string:))
+        let hostConflict = allExisting.contains { other in
+            guard other.host?.lowercased() == host else { return false }
+            return isOriginOnly || other.path.isEmpty
+        }
+        guard !hostConflict else { throw DeveloperIssuerProblem.sameHostAsAnotherIssuer }
         guard existing.count < limit else { throw DeveloperIssuerProblem.tooMany }
     }
 }
@@ -185,11 +201,33 @@ nonisolated final class DeveloperIssuerRegistry: Sendable {
     }
 
     /// The roots for a sign-in request served by `host`, which is how a request names its issuer.
+    /// Only origin-only entries (no path) answer host-scoped sign-in requests.
     func roots(forHost host: String) -> [Data] {
         let name = host.lowercased()
         return entries.withLock {
-            $0.filter { $0.issuerURL?.host?.lowercased() == name && $0.issuerURL?.port == nil }.map(\.rootDER)
+            $0.filter {
+                $0.issuerURL?.host?.lowercased() == name
+                    && $0.issuerURL?.port == nil
+                    && ($0.issuerURL?.path.isEmpty == true)
+            }.map(\.rootDER)
         }
+    }
+}
+
+/// Trust anchors for non-Authrim credential types issued by an issuer the user explicitly added in
+/// Settings > Developer (such as an OIDF Conformance Suite test issuer issuing `urn:eudi:pid:1`).
+/// Only the root pinned for that exact issuer URL is returned — never the build's Authrim roots.
+nonisolated struct DeveloperIssuerCertificateTrustSource: IssuerCertificateTrustSource {
+    let developerIssuers: DeveloperIssuerRegistry
+
+    func supports(issuer: URL, vct: String) -> Bool {
+        developerIssuers.contains(issuer: issuer)
+    }
+
+    func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data] {
+        let roots = developerIssuers.roots(forIssuer: issuer)
+        guard !roots.isEmpty else { throw WalletError.unsupportedIssuerCertificateTrust }
+        return roots
     }
 }
 

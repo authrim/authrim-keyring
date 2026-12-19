@@ -174,7 +174,7 @@ struct IdentityCredentialTests {
         let source = AuthrimCATrustSource(roots: [Data([1])])
         #expect(source.supports(issuer: Self.issuer, vct: AuthrimCATrustSource.identityVCT))
         #expect(source.supports(issuer: Self.issuer, vct: AuthrimCATrustSource.adminVCT))
-        #expect(!source.supports(issuer: Self.issuer, vct: "https://authrim.com/credentials/age-verification/v1"))
+        #expect(!source.supports(issuer: Self.issuer, vct: "urn:authrim:credentials:age-verification:v1"))
         #expect(AuthrimCATrustSource.identityVCT != AuthrimCATrustSource.adminVCT)
         #expect(!AuthrimCATrustSource(roots: []).supports(issuer: Self.issuer, vct: AuthrimCATrustSource.identityVCT))
     }

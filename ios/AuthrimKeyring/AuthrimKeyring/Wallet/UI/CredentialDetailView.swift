@@ -48,20 +48,44 @@ struct CredentialDetailView: View {
                 }
                 if let rows = credential.credentialDisplay?.claimDisplays, !rows.isEmpty {
                     ForEach(rows) { claim in
-                        VStack(alignment: .leading, spacing: 3) {
-                            LabeledContent(claim.direction.isolate(claim.label),
-                                           value: CredentialTextDirection.auto.isolate(
-                                            credential.displayValue(claimID: claim.id, value: claim.value)))
-                            if let description = claim.description {
-                                Text(claim.direction.isolate(description))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        if let picture = credential.pictureImage,
+                           credential.isPictureClaim(id: claim.id, label: claim.label, value: claim.value) {
+                            LabeledContent(claim.direction.isolate(claim.label)) {
+                                Image(uiImage: picture)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 72, height: 90)
+                                    .clipShape(.rect(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 3) {
+                                LabeledContent(claim.direction.isolate(claim.label),
+                                               value: CredentialTextDirection.auto.isolate(
+                                                credential.displayValue(claimID: claim.id, value: claim.value)))
+                                if let description = claim.description {
+                                    Text(claim.direction.isolate(description))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
                 } else {
                     ForEach(credential.sortedClaims, id: \.name) { claim in
-                        LabeledContent(claim.name, value: credential.displayValue(claimID: "raw:" + claim.name, value: claim.value))
+                        if let picture = credential.pictureImage,
+                           credential.isPictureClaim(id: "raw:" + claim.name, label: claim.name, value: claim.value) {
+                            LabeledContent(claim.name) {
+                                Image(uiImage: picture)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 72, height: 90)
+                                    .clipShape(.rect(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
+                            }
+                        } else {
+                            LabeledContent(claim.name, value: credential.displayValue(claimID: "raw:" + claim.name, value: claim.value))
+                        }
                     }
                 }
             }

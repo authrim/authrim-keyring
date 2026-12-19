@@ -302,10 +302,22 @@ struct WalletIssuanceTests {
 
     @Test(arguments: [
         "https://host.example/a/../b", "https://host.example/a/./b", "https://host.example/a//b",
-        "https://host.example/a/%2e%2e/b", "https://host.example/a/", "https://host.example/a%2Fb",
+        "https://host.example/a/%2e%2e/b", "https://host.example/a//", "https://host.example/a%2Fb",
     ])
     func rejectsNonNormalizedIssuerPaths(identifier: String) {
         #expect(throws: WalletError.self) { try IssuerMetadata.issuerURL(identifier) }
+    }
+
+    @Test func acceptsPathWithSingleTrailingSlashForOIDFConformance() throws {
+        let url = try IssuerMetadata.issuerURL("https://www.certification.openid.net/test/a/alias/")
+        #expect(
+            IssuerMetadata.wellKnownURL(for: url, suffix: "openid-credential-issuer")?.absoluteString
+                == "https://www.certification.openid.net/.well-known/openid-credential-issuer/test/a/alias/"
+        )
+        #expect(
+            IssuerMetadata.wellKnownURL(for: url, suffix: "oauth-authorization-server")?.absoluteString
+                == "https://www.certification.openid.net/.well-known/oauth-authorization-server/test/a/alias"
+        )
     }
 
     @Test func pathInsertedWellKnown() {
@@ -1086,6 +1098,60 @@ struct WalletIssuanceTests {
         // A retry with the same preview never exchanges the code again.
         await #expect(throws: WalletError.self) { try await client.issue(preview, transactionCode: "123456") }
         #expect(StubURLProtocol.requests(to: Self.base + "/vci/token").count == 1)
+    }
+
+    @Test func sendsCredentialAcceptedNotificationWhenAdvertised() async throws {
+        var metadata = TestIssuer.issuerMetadata()
+        metadata["notification_endpoint"] = Self.base + "/vci/notification"
+        stubHappyPath(metadata: metadata)
+        let sdJwt = try issuer.sdJwt(holder: signer.publicJWK)
+        StubURLProtocol.on("POST", Self.base + "/vci/credential", json: [
+            "credentials": [["credential": sdJwt]],
+            "notification_id": "notif-123",
+        ])
+        StubURLProtocol.on("POST", Self.base + "/vci/notification") { _ in .init(status: 204) }
+
+        let client = client()
+        let preview = try await client.preview(offer: Self.offerLink)
+        _ = try await client.issue(preview, transactionCode: "123456")
+
+        let notifications = StubURLProtocol.requests(to: Self.base + "/vci/notification")
+        #expect(notifications.count == 1)
+        let notifData = try #require(StubURLProtocol.body(of: Self.base + "/vci/notification"))
+        let body = try #require(try JSONSerialization.jsonObject(with: notifData) as? [String: Any])
+        #expect(body["notification_id"] as? String == "notif-123")
+        #expect(body["event"] as? String == "credential_accepted")
+    }
+
+    @Test func pollsDeferredCredentialEndpointAfterHTTP202() async throws {
+        var metadata = TestIssuer.issuerMetadata()
+        metadata["deferred_credential_endpoint"] = Self.base + "/vci/deferred"
+        metadata["notification_endpoint"] = Self.base + "/vci/notification"
+        stubHappyPath(metadata: metadata)
+        let sdJwt = try issuer.sdJwt(holder: signer.publicJWK)
+        let deferredBodyData = try JSONSerialization.data(withJSONObject: ["transaction_id": "tx-defer-1", "interval": 1])
+        StubURLProtocol.on("POST", Self.base + "/vci/credential") { _ in
+            .init(status: 202, headers: ["Content-Type": "application/json"], body: deferredBodyData)
+        }
+        StubURLProtocol.on("POST", Self.base + "/vci/deferred", json: [
+            "credentials": [["credential": sdJwt]],
+            "notification_id": "notif-defer-1",
+        ])
+        StubURLProtocol.on("POST", Self.base + "/vci/notification") { _ in .init(status: 204) }
+
+        let client = client()
+        let preview = try await client.preview(offer: Self.offerLink)
+        let saved = try await client.issue(preview, transactionCode: "123456")
+        #expect(saved.credentialConfigurationId == "admin")
+
+        let deferredCalls = StubURLProtocol.requests(to: Self.base + "/vci/deferred")
+        #expect(deferredCalls.count == 1)
+        let deferredData = try #require(StubURLProtocol.body(of: Self.base + "/vci/deferred"))
+        let deferredBody = try #require(try JSONSerialization.jsonObject(with: deferredData) as? [String: Any])
+        #expect(deferredBody["transaction_id"] as? String == "tx-defer-1")
+
+        let notifications = StubURLProtocol.requests(to: Self.base + "/vci/notification")
+        #expect(notifications.count == 1)
     }
 }
 }

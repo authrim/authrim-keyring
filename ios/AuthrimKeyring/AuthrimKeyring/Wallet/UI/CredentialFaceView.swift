@@ -75,17 +75,28 @@ struct CredentialFaceView: View {
                 }
             }
             Spacer(minLength: 0)
-            if !otherClaims.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(otherClaims) { claim in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(claim.direction.isolate(claim.label))
-                                .font(.caption)
-                                .opacity(0.75)
-                            Text(CredentialTextDirection.auto.isolate(claim.value))
-                                .font(.subheadline.weight(.medium))
+            HStack(alignment: .bottom, spacing: 14) {
+                if !otherClaims.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(otherClaims) { claim in
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(claim.direction.isolate(claim.label))
+                                    .font(.caption)
+                                    .opacity(0.75)
+                                Text(CredentialTextDirection.auto.isolate(claim.value))
+                                    .font(.subheadline.weight(.medium))
+                            }
                         }
                     }
+                }
+                Spacer(minLength: 0)
+                if let picture = credential.pictureImage {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 76, height: 96)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(foreground.opacity(0.25)))
                 }
             }
             issuerStatus
@@ -165,6 +176,7 @@ struct CredentialFaceView: View {
                 id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
                 description: $0.description, direction: $0.direction)
         }
+        rows.removeAll { credential.isPictureClaim(id: $0.id, label: $0.label, value: $0.value) }
         if credential.isIdentityCredential {
             // The name leads the card; its parts are not repeated below it.
             let nameIDs = ["given_name", "family_name"].map { Base64URL.encode(Data($0.utf8)) }

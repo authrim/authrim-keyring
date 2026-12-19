@@ -13,7 +13,7 @@ struct WalletPresentationTests {
     static let clientID = "decentralized_identifier:did:web:issuer.example.com"
     static let requestURL = "https://issuer.example.com/vp/admin/request/g1%3Aapac%3A0%3Avp_0f8c2d4e-1b3a-4c5d-9e7f-123456789abc"
     static let responseURL = "https://issuer.example.com/vp/admin/response"
-    static let vct = "https://authrim.com/credentials/admin/v1"
+    static let vct = "urn:authrim:credentials:admin:v1"
     static let issuerJWT = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJhZG1pbi0xIn0.c2ln"
 
     let verifierKey = P256.Signing.PrivateKey()

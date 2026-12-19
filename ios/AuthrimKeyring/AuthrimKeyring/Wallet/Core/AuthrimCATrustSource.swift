@@ -9,10 +9,10 @@ import Foundation
 /// a root cannot vouch for another issuer's credentials.
 nonisolated struct AuthrimCATrustSource: IssuerCertificateTrustSource {
     /// The administrator credential type of Authrim.
-    static let adminVCT = "https://authrim.com/credentials/admin/v1"
+    static let adminVCT = "urn:authrim:credentials:admin:v1"
     /// The end-user identity credential type of Authrim. Trusted for its signature only: it is never
     /// an administrator credential (see `adminVCT`, the only type sign-in and presentation accept).
-    static let identityVCT = "https://authrim.com/credentials/identity/v1"
+    static let identityVCT = "urn:authrim:credentials:identity:v1"
 
     let roots: [Data]
     let vcts: Set<String>

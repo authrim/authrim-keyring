@@ -68,7 +68,11 @@ nonisolated enum SDJWTVerifier {
         else { throw fail("The issuer signature is not valid.") }
 
         let payload = parts.payload
-        guard (payload["iss"] as? String) == expectedIssuer else { throw fail("The credential comes from a different issuer.") }
+        let normalizedExpected = expectedIssuer.hasSuffix("/") && expectedIssuer != "https://"
+            ? String(expectedIssuer.dropLast()) : expectedIssuer
+        guard let issuedBy = payload["iss"] as? String,
+              issuedBy == expectedIssuer || issuedBy == normalizedExpected
+        else { throw fail("The credential comes from a different issuer.") }
         guard (payload["vct"] as? String) == expectedVct else { throw fail("The credential is not the type that was offered.") }
 
         guard let cnf = payload["cnf"] as? [String: Any], let jwkObject = cnf["jwk"] as? [String: Any],

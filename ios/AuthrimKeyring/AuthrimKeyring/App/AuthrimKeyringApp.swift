@@ -64,6 +64,9 @@ struct AuthrimKeyringApp: App {
         // A status list is trusted the way the credential's own signature is.
         var statusTrust: any IssuerCertificateTrustSource = eudiTestIssuerTrust
         if let deployment, let haip {
+            let developerTrust = DeveloperIssuerCertificateTrustSource(developerIssuers: registry)
+            let compositeIssuerTrust = CompositeIssuerTrust(
+                sources: [eudiTestIssuerTrust, haip.issuerTrust, developerTrust])
             issuance = OpenID4VCIClient(
                 store: store,
                 keyAttestationProvider: CompositeKeyAttestation(
@@ -72,9 +75,9 @@ struct AuthrimKeyringApp: App {
                     providers: [eudiTestProvider, haip.keyAttestation], trust: [eudiTestProvider, haip.keyAttestationTrust]),
                 walletAttestationProvider: CompositeWalletAttestationProvider(providers: [eudiTestWalletProvider, haip.walletAttestation]),
                 instanceKeys: KeychainWalletInstanceKeyStore(),
-                issuerCertificateTrustSource: CompositeIssuerTrust(sources: [eudiTestIssuerTrust, haip.issuerTrust]),
+                issuerCertificateTrustSource: compositeIssuerTrust,
                 redirectURI: deployment.redirectURI)
-            statusTrust = CompositeIssuerTrust(sources: [eudiTestIssuerTrust, haip.issuerTrust])
+            statusTrust = compositeIssuerTrust
             login = HAIPLoginClient(
                 roots: deployment.authrimRoots, consoleHosts: deployment.consoleHosts, developerIssuers: registry)
         } else {

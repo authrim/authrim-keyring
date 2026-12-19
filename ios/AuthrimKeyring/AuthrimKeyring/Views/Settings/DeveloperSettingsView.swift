@@ -4,10 +4,13 @@ import SwiftUI
 /// what to register on an Authrim deployment so it issues to this wallet.
 struct DeveloperSettingsView: View {
     @Environment(DeveloperIssuersModel.self) private var model
+    @Environment(WalletModel.self) private var wallet
     @Environment(AppLock.self) private var appLock
     @State private var isAdding = false
     @State private var removing: DeveloperIssuer?
     @State private var failure: String?
+    @State private var walletInitiatedIssuer = ""
+    @State private var walletInitiatedConfigID = "eu.europa.ec.eudi.pid.1"
 
     var body: some View {
         Form {
@@ -43,6 +46,37 @@ struct DeveloperSettingsView: View {
             }
 
             EUDITestSettingsSection()
+
+            Section {
+                if !model.entries.isEmpty {
+                    Menu("Fill From Added Issuers", systemImage: "list.bullet") {
+                        ForEach(model.entries) { entry in
+                            Button(entry.issuer) {
+                                walletInitiatedIssuer = entry.issuer
+                            }
+                        }
+                    }
+                }
+                TextField("https://www.certification.openid.net/test/a/...", text: $walletInitiatedIssuer)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("eu.europa.ec.eudi.pid.1", text: $walletInitiatedConfigID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Request Credential", systemImage: "arrow.down.doc") {
+                    startWalletInitiated()
+                }
+                .disabled(
+                    walletInitiatedIssuer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || walletInitiatedConfigID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+            } header: {
+                Text("Wallet-Initiated Issuance")
+            } footer: {
+                Text("Starts an OpenID4VCI authorization code flow directly from Keyring using the issuer URL and credential configuration ID (for OIDF Conformance Suite and developer testing).")
+            }
 
             Section {
                 ForEach(model.builtInIssuers, id: \.self) { issuer in
@@ -104,6 +138,20 @@ struct DeveloperSettingsView: View {
             lines.append("attestation root sha256: \(DeveloperCertificate.fingerprint(root))")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private func startWalletInitiated() {
+        let trimmedIssuer = walletInitiatedIssuer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedConfig = walletInitiatedConfigID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = try? IssuerMetadata.issuerURL(trimmedIssuer) else {
+            failure = String(localized: "Enter a valid https issuer URL.")
+            return
+        }
+        guard !trimmedConfig.isEmpty else {
+            failure = String(localized: "Enter a credential configuration ID.")
+            return
+        }
+        wallet.startWalletInitiatedIssuance(issuer: url, configurationId: trimmedConfig)
     }
 
     private func remove(_ entry: DeveloperIssuer) {

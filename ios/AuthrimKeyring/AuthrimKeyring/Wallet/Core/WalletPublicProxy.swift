@@ -87,7 +87,10 @@ nonisolated final class WalletPublicProxy: @unchecked Sendable {
                     let parameters = NWParameters.tcp
                     parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
                     let listener = try NWListener(using: parameters)
-                    listener.newConnectionLimit = 16
+                    // NWListener.newConnectionLimit decrements permanently on every accepted
+                    // connection and stops accepting once it hits 0; keep it infinite so
+                    // subsequent wallet flows do not time out.
+                    listener.newConnectionLimit = NWListener.InfiniteConnectionLimit
                     listener.newConnectionHandler = { [weak self, weak listener] connection in
                         guard let self, self.listener === listener else { connection.cancel(); return }
                         self.accept(connection)

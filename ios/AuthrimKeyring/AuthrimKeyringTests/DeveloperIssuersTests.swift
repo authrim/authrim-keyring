@@ -24,13 +24,19 @@ struct DeveloperIssuersTests {
 
     @Test func acceptsAnExactHTTPSOrigin() throws {
         #expect(try DeveloperIssuerRules.issuer("  https://id.example.com\n") == "https://id.example.com")
+        #expect(
+            try DeveloperIssuerRules.issuer("https://www.certification.openid.net/test/a/authrim-wallet/")
+                == "https://www.certification.openid.net/test/a/authrim-wallet/"
+        )
+        #expect(try DeveloperIssuerRules.issuer("https://id.example.com/tenant") == "https://id.example.com/tenant")
     }
 
     @Test func refusesIdentifiersTheWalletCouldNotMatchExactly() {
         for text in [
             "", "id.example.com", "http://id.example.com", "https://id.example.com/", "https://id.example.com:8443",
             "https://id.example.com?x=1", "https://id.example.com#a", "https://ID.example.com", "https://localhost",
-            "https://10.0.0.1", "https://user@id.example.com", "HTTPS://id.example.com", "https://id.example.com/tenant",
+            "https://10.0.0.1", "https://user@id.example.com", "HTTPS://id.example.com",
+            "https://id.example.com/a/../b", "https://id.example.com/a//b",
             "https://id.example.com./", "https://id.example.com:443",
         ] {
             #expect(throws: DeveloperIssuerProblem.invalidIssuer, "\(text)") { try DeveloperIssuerRules.issuer(text) }
@@ -101,6 +107,18 @@ struct DeveloperIssuersTests {
         #expect(registry.roots(forHost: "other.example.com").isEmpty)
         registry.replace(with: [])
         #expect(!registry.contains(issuer: issuer) && registry.roots(forHost: "id.example.com").isEmpty)
+
+        // Path-bearing developer issuers (e.g. OIDF Conformance Suite aliases) do not answer host-scoped sign-in.
+        let pathIssuer = URL(string: "https://www.certification.openid.net/test/a/alias/")!
+        let pathRegistry = DeveloperIssuerRegistry([entry(pathIssuer.absoluteString)])
+        #expect(pathRegistry.contains(issuer: pathIssuer))
+        #expect(pathRegistry.roots(forIssuer: pathIssuer) == [root])
+        #expect(pathRegistry.roots(forHost: "www.certification.openid.net").isEmpty)
+
+        // DeveloperIssuerCertificateTrustSource trusts any VCT for the exact added issuer using only its own root.
+        let devTrust = DeveloperIssuerCertificateTrustSource(developerIssuers: pathRegistry)
+        #expect(devTrust.supports(issuer: pathIssuer, vct: "urn:eudi:pid:1"))
+        #expect(!devTrust.supports(issuer: URL(string: "https://other.example.com")!, vct: "urn:eudi:pid:1"))
     }
 
     @Test func theCATrustSourceAddsTheRootForThatIssuerOnly() async throws {
@@ -125,11 +143,11 @@ struct DeveloperIssuersTests {
 
     @Test func storedEntriesAreCheckedAgainOnEveryRead() throws {
         let good = entry()
-        let withPath = entry("https://path.example.com/tenant")
+        let badPath = entry("https://path.example.com/a/../b")
         let notCA = entry("https://leaf.example.com", root: try #require(Data(base64Encoded: Self.selfSignedLeaf)))
         let sameHost = DeveloperIssuer(
             id: UUID(), issuer: "https://id.example.com", rootDER: root, addedAt: good.addedAt.addingTimeInterval(1))
-        let stored = [sameHost, notCA, withPath, good]
+        let stored = [sameHost, notCA, badPath, good]
         #expect(DeveloperIssuerRules.usable(stored, builtIn: []) == [good])
         // A later build that lists the host itself takes it back from the stored entry.
         #expect(DeveloperIssuerRules.usable(stored, builtIn: ["https://id.example.com/tenant"]).isEmpty)

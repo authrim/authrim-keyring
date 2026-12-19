@@ -52,7 +52,7 @@ struct WalletStatusModelTests {
         // Another person's, still valid; one already known to be revoked; one of another type.
         let other = try StatusListFixture.credential(index: 2, vct: vct, statusCheck: valid, issuedAt: earlier)
         let alreadyRevoked = try StatusListFixture.credential(index: 3, vct: vct, statusCheck: known, issuedAt: earlier)
-        let otherType = try StatusListFixture.credential(index: 4, vct: "https://authrim.com/credentials/admin/v1", statusCheck: valid, issuedAt: earlier)
+        let otherType = try StatusListFixture.credential(index: 4, vct: "urn:authrim:credentials:admin:v1", statusCheck: valid, issuedAt: earlier)
         let new = try StatusListFixture.credential(index: 5, vct: vct, issuedAt: clock.value)
         StatusListFixture.serve(try StatusListFixture.token(.init(now: clock.value, entries: [1: 1, 3: 1, 4: 1])))
         let store = MemoryStore()

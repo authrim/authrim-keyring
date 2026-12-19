@@ -347,10 +347,11 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             tag: tag, existing: reused?.1, prepared: prepared,
             audience: issuer.issuer.absoluteString, nonce: nonce)
         let signer = signed.signer
+        var notificationId: String?
         do {
-            let sdJwt: String
+            let issuedResponse: (credential: String, notificationId: String?)
             do {
-                sdJwt = try await requestCredential(
+                issuedResponse = try await requestCredential(
                     issuer, configuration: configuration, credentialIdentifier: credentialIdentifier,
                     authorization: authorization, proof: signed.proof)
             } catch CredentialNonceError.rejected {
@@ -373,13 +374,15 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                     signer: signer, audience: issuer.issuer.absoluteString,
                     nonce: freshNonce, keyAttestation: freshAttestation)
                 do {
-                    sdJwt = try await requestCredential(
+                    issuedResponse = try await requestCredential(
                         issuer, configuration: configuration, credentialIdentifier: credentialIdentifier,
                         authorization: authorization, proof: freshProof)
                 } catch CredentialNonceError.rejected {
                     throw WalletError.invalidCredential("The credential nonce was rejected again.")
                 }
             }
+            let sdJwt = issuedResponse.credential
+            notificationId = issuedResponse.notificationId
             let verified = try await verify(
                 sdJwt, issuer: issuer, configuration: configuration, holderKey: signer.publicJWK,
                 requiresX509IssuerTrust: requiresX509IssuerTrust)
@@ -407,8 +410,18 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             do { try store.save(credential) } catch let error as WalletError { throw error } catch {
                 throw WalletError.storage(error.localizedDescription)
             }
+            if let notificationEndpoint = issuer.notificationEndpoint, let notificationId {
+                await sendNotification(
+                    endpoint: notificationEndpoint, notificationId: notificationId,
+                    event: "credential_accepted", authorization: authorization)
+            }
             return credential
         } catch {
+            if let notificationEndpoint = issuer.notificationEndpoint, let notificationId {
+                await sendNotification(
+                    endpoint: notificationEndpoint, notificationId: notificationId,
+                    event: "credential_failure", authorization: authorization)
+            }
             if reused == nil { deleteKey(tag) }
             throw error
         }
@@ -618,6 +631,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 throw WalletError.authorizationDenied
             }
         }
+        func fetchFreshChallengeIfNeeded() async throws {
+            guard let challengeEndpoint = issuer.challengeEndpoint else { return }
+            attestationChallenge = try await fetchAttestationChallenge(
+                from: challengeEndpoint, authorizationServer: issuer.authorizationServer)
+        }
+        try await fetchFreshChallengeIfNeeded()
         var response = try await sendPAR()
         var retriedDPoP = false
         var retriedAttestation = false
@@ -625,6 +644,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             if response.errorCode == "use_dpop_nonce", !retriedDPoP,
                await dpop.remember(response.dpopNonce, from: parEndpoint, role: .authorizationServer) {
                 retriedDPoP = true
+                try await fetchFreshChallengeIfNeeded()
                 response = try await sendPAR()
             } else if response.errorCode == "use_attestation_challenge", !retriedAttestation,
                       let challenge = response.clientAttestationChallenge,
@@ -725,6 +745,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 throw WalletError.outcomeUnknown("The token request was cancelled before its result arrived.")
             }
         }
+        func fetchFreshTokenChallengeIfNeeded() async throws {
+            guard walletAttestation != nil, let challengeEndpoint = issuer.challengeEndpoint else { return }
+            attestationChallenge = try await fetchAttestationChallenge(
+                from: challengeEndpoint, authorizationServer: issuer.authorizationServer)
+        }
+        try await fetchFreshTokenChallengeIfNeeded()
         var response = try await sendTokenRequest()
         // Only explicit OAuth challenges are retried: each mechanism gets at most one retry,
         // using a fresh PoP/DPoP proof while retaining the same key and attestation.
@@ -734,6 +760,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             if response.errorCode == "use_dpop_nonce", !retriedDPoP, let dpop,
                await dpop.remember(response.dpopNonce, from: issuer.tokenEndpoint, role: .authorizationServer) {
                 retriedDPoP = true
+                try await fetchFreshTokenChallengeIfNeeded()
                 response = try await sendTokenRequest()
             } else if response.errorCode == "use_attestation_challenge", !retriedAttestation,
                       walletAttestation != nil,
@@ -831,6 +858,23 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             accessToken: token, tokenType: tokenType, dpop: dpop, credentialIdentifiers: identifiers)
     }
 
+    /// Fetches a single-use attestation challenge from the AS `challenge_endpoint`
+    /// (`draft-ietf-oauth-attestation-based-client-auth` §6).
+    private func fetchAttestationChallenge(from endpoint: URL, authorizationServer: URL) async throws -> String {
+        let response = try await http.send(
+            endpoint, method: "POST", headers: ["Accept": "application/json"],
+            origin: authorizationServer)
+        guard response.status == 200,
+              let object = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any],
+              let challenge = object["attestation_challenge"] as? String,
+              !challenge.isEmpty, challenge.utf8.count <= 1_024,
+              challenge.utf8.allSatisfy({ (0x21...0x7e).contains($0) })
+        else {
+            throw WalletError.network("The authorization server did not return a valid attestation challenge (HTTP \(response.status)).")
+        }
+        return challenge
+    }
+
     private func requestNonce(_ issuer: VerifiedIssuer, dpop: DPoPSession?) async throws -> String? {
         guard let endpoint = issuer.nonceEndpoint else { return nil }
         let response = try await http.send(endpoint, method: "POST", origin: endpoint)
@@ -847,7 +891,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
     private func requestCredential(
         _ issuer: VerifiedIssuer, configuration: VerifiedConfiguration, credentialIdentifier: String?,
         authorization: TokenAuthorization, proof: String
-    ) async throws -> String {
+    ) async throws -> (credential: String, notificationId: String?) {
         var body: [String: Any] = ["proofs": ["jwt": [proof]]]
         if let credentialIdentifier {
             body["credential_identifier"] = credentialIdentifier
@@ -891,6 +935,10 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         if let dpop = authorization.dpop {
             await dpop.remember(response.dpopNonce, from: issuer.credentialEndpoint, role: .resourceServer)
         }
+        if response.status == 202 {
+            return try await pollDeferredCredential(
+                issuer, initialResponse: response, authorization: authorization)
+        }
         guard response.status == 200 else {
             if response.status == 400, response.errorCode == "invalid_nonce" {
                 throw CredentialNonceError.rejected
@@ -899,11 +947,113 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             let reason = response.status == 401 ? "invalid_token" : (response.errorCode ?? "HTTP \(response.status)")
             throw WalletError.network("The credential request was rejected (\(reason)).")
         }
-        guard let object = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any],
+        return try extractSingleCredential(from: response.data)
+    }
+
+    private func pollDeferredCredential(
+        _ issuer: VerifiedIssuer, initialResponse: WalletHTTPResponse, authorization: TokenAuthorization
+    ) async throws -> (credential: String, notificationId: String?) {
+        guard let deferredEndpoint = issuer.deferredCredentialEndpoint else {
+            throw WalletError.invalidIssuer("The issuer returned a deferred response without a deferred_credential_endpoint.")
+        }
+        guard let initialObject = (try? JSONSerialization.jsonObject(with: initialResponse.data)) as? [String: Any],
+              let transactionId = initialObject["transaction_id"] as? String, !transactionId.isEmpty
+        else {
+            throw WalletError.invalidCredential("The deferred credential response is missing transaction_id.")
+        }
+        let initialInterval = (initialObject["interval"] as? NSNumber)?.intValue ?? 2
+        var delaySeconds = min(max(initialInterval, 1), 10)
+        let requestBody = try JSONSerialization.data(withJSONObject: ["transaction_id": transactionId])
+
+        func sendDeferredRequest() async throws -> WalletHTTPResponse {
+            var headers = [
+                "Content-Type": "application/json",
+                "Authorization": "\(authorization.tokenType.authorizationScheme) \(authorization.accessToken)",
+            ]
+            if case .dpop = authorization.tokenType {
+                guard let dpop = authorization.dpop else {
+                    throw WalletError.invalidIssuer("The DPoP token has no matching key.")
+                }
+                headers["DPoP"] = try await dpop.proof(
+                    method: "POST", url: deferredEndpoint, role: .resourceServer,
+                    accessToken: authorization.accessToken, issuedAt: now())
+            }
+            return try await http.send(
+                deferredEndpoint, method: "POST", headers: headers,
+                body: requestBody, maxBytes: WalletHTTP.credentialLimit,
+                origin: deferredEndpoint)
+        }
+
+        for _ in 0..<6 {
+            try await Task.sleep(for: .seconds(delaySeconds))
+            var response = try await sendDeferredRequest()
+            let challenge = response.wwwAuthenticate?.lowercased() ?? ""
+            if case .dpop = authorization.tokenType, response.status == 401,
+               challenge.contains("dpop"), challenge.contains("use_dpop_nonce"),
+               let dpop = authorization.dpop,
+               await dpop.remember(response.dpopNonce, from: deferredEndpoint, role: .resourceServer) {
+                response = try await sendDeferredRequest()
+            }
+            if let dpop = authorization.dpop {
+                await dpop.remember(response.dpopNonce, from: deferredEndpoint, role: .resourceServer)
+            }
+            if response.status == 200 {
+                return try extractSingleCredential(from: response.data)
+            }
+            if response.status == 202 {
+                if let obj = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any],
+                   let nextInterval = (obj["interval"] as? NSNumber)?.intValue {
+                    delaySeconds = min(max(nextInterval, 1), 10)
+                }
+                continue
+            }
+            if let refusal = IssuerErrorResponse.credential(response) { throw refusal }
+            let reason = response.status == 401 ? "invalid_token" : (response.errorCode ?? "HTTP \(response.status)")
+            throw WalletError.network("The deferred credential request was rejected (\(reason)).")
+        }
+        throw WalletError.outcomeUnknown("The deferred credential was not ready in time.")
+    }
+
+    private func extractSingleCredential(from data: Data) throws -> (credential: String, notificationId: String?) {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let credentials = object["credentials"] as? [[String: Any]], credentials.count == 1,
               let credential = credentials[0]["credential"] as? String
         else { throw WalletError.invalidCredential("The credential response is malformed.") }
-        return credential
+        let notificationId = (object["notification_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return (credential, notificationId)
+    }
+
+    /// Best-effort OID4VCI 1.0 §11 notification to the issuer's `notification_endpoint`.
+    private func sendNotification(
+        endpoint: URL, notificationId: String, event: String, authorization: TokenAuthorization
+    ) async {
+        guard let body = try? JSONSerialization.data(
+            withJSONObject: ["notification_id": notificationId, "event": event])
+        else { return }
+        func post() async throws -> WalletHTTPResponse {
+            var headers = [
+                "Content-Type": "application/json",
+                "Authorization": "\(authorization.tokenType.authorizationScheme) \(authorization.accessToken)",
+            ]
+            if case .dpop = authorization.tokenType, let dpop = authorization.dpop {
+                headers["DPoP"] = try await dpop.proof(
+                    method: "POST", url: endpoint, role: .resourceServer,
+                    accessToken: authorization.accessToken, issuedAt: now())
+            }
+            return try await http.send(
+                endpoint, method: "POST", headers: headers, body: body, origin: endpoint)
+        }
+        guard var response = try? await post() else { return }
+        let challenge = response.wwwAuthenticate?.lowercased() ?? ""
+        if case .dpop = authorization.tokenType, response.status == 401,
+           challenge.contains("dpop"), challenge.contains("use_dpop_nonce"),
+           let dpop = authorization.dpop,
+           await dpop.remember(response.dpopNonce, from: endpoint, role: .resourceServer) {
+            if let retried = try? await post() { response = retried }
+        }
+        if let dpop = authorization.dpop {
+            await dpop.remember(response.dpopNonce, from: endpoint, role: .resourceServer)
+        }
     }
 
     /// Checks the credential against the issuer's published key and everything the wallet asked for.

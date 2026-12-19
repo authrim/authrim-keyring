@@ -21,10 +21,13 @@ nonisolated struct VerifiedIssuer: Sendable {
     let displayDirection: CredentialTextDirection?
     let issuerLogo: CredentialDisplaySource.ImageReference?
     let credentialEndpoint: URL
+    let deferredCredentialEndpoint: URL?
+    let notificationEndpoint: URL?
     let nonceEndpoint: URL?
     let tokenEndpoint: URL
     let authorizationEndpoint: URL?
     let pushedAuthorizationRequestEndpoint: URL?
+    let challengeEndpoint: URL?
     let supportsAuthorizationDetails: Bool
     let advertisesAuthorizationServers: Bool
     /// AS metadata advertises an ES256 DPoP proof algorithm (RFC 9449).
@@ -44,6 +47,11 @@ nonisolated enum IssuerMetadata {
         // Keep the identifier's encoding: `%3A` and `:` need not name the same resource (RFC 3986 2.2).
         var path = components.percentEncodedPath
         if path == "/" { path = "" }
+        // RFC 8414 §3.1: omit trailing slash from the path component when building the OAuth AS
+        // metadata URL (e.g. `https://host/test/a/alias/` -> `/.well-known/oauth-authorization-server/test/a/alias`).
+        if suffix == "oauth-authorization-server", path.hasSuffix("/") {
+            path.removeLast()
+        }
         components.percentEncodedPath = "/.well-known/\(suffix)" + path
         components.query = nil
         components.fragment = nil
@@ -65,7 +73,12 @@ nonisolated enum IssuerMetadata {
     private static func isNormalizedPath(_ path: String) -> Bool {
         if path.isEmpty || path == "/" { return true }
         guard path.hasPrefix("/") else { return false }
-        return path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).allSatisfy { segment in
+        // Allow a single trailing slash on a non-root path (e.g. OIDF Conformance Suite
+        // `https://www.certification.openid.net/test/a/<alias>/`), while still rejecting `//`,
+        // `.`, `..`, and percent-encoded slashes.
+        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard !trimmed.isEmpty, !trimmed.hasSuffix("/") else { return false }
+        return trimmed.dropFirst().split(separator: "/", omittingEmptySubsequences: false).allSatisfy { segment in
             let decoded = segment.removingPercentEncoding ?? String(segment)
             return !decoded.isEmpty && decoded != "." && decoded != ".." && !decoded.contains("/")
         }
@@ -194,9 +207,33 @@ nonisolated enum IssuerMetadata {
         guard WalletHTTP.sameOrigin(tokenEndpoint, server) else {
             throw WalletError.invalidIssuer("The token endpoint is not on the authorization server's origin.")
         }
+        var deferredCredentialEndpoint: URL?
+        if metadata["deferred_credential_endpoint"] != nil {
+            let endpoint = try advertisedEndpoint(metadata["deferred_credential_endpoint"], "deferred_credential_endpoint")
+            guard WalletHTTP.sameOrigin(endpoint, credentialEndpoint) else {
+                throw WalletError.invalidIssuer("The deferred credential endpoint is not on the credential endpoint's origin.")
+            }
+            deferredCredentialEndpoint = endpoint
+        }
+        var notificationEndpoint: URL?
+        if metadata["notification_endpoint"] != nil {
+            let endpoint = try advertisedEndpoint(metadata["notification_endpoint"], "notification_endpoint")
+            guard WalletHTTP.sameOrigin(endpoint, credentialEndpoint) else {
+                throw WalletError.invalidIssuer("The notification endpoint is not on the credential endpoint's origin.")
+            }
+            notificationEndpoint = endpoint
+        }
         var nonceEndpoint: URL?
         if metadata["nonce_endpoint"] != nil {
             nonceEndpoint = try advertisedEndpoint(metadata["nonce_endpoint"], "nonce_endpoint")
+        }
+        var challengeEndpoint: URL?
+        if serverMetadata["challenge_endpoint"] != nil {
+            let endpoint = try advertisedEndpoint(serverMetadata["challenge_endpoint"], "challenge_endpoint")
+            guard WalletHTTP.sameOrigin(endpoint, server) else {
+                throw WalletError.invalidIssuer("The challenge endpoint is not on the authorization server's origin.")
+            }
+            challengeEndpoint = endpoint
         }
 
         let configurations = metadata["credential_configurations_supported"] as? [String: Any] ?? [:]
@@ -243,9 +280,13 @@ nonisolated enum IssuerMetadata {
             issuer: issuer, authorizationServer: server,
             displayName: issuerDisplay?.name, displayDirection: issuerDisplay?.direction,
             issuerLogo: issuerDisplay?.logo,
-            credentialEndpoint: credentialEndpoint, nonceEndpoint: nonceEndpoint, tokenEndpoint: tokenEndpoint,
+            credentialEndpoint: credentialEndpoint,
+            deferredCredentialEndpoint: deferredCredentialEndpoint,
+            notificationEndpoint: notificationEndpoint,
+            nonceEndpoint: nonceEndpoint, tokenEndpoint: tokenEndpoint,
             authorizationEndpoint: authorizationEndpoint,
             pushedAuthorizationRequestEndpoint: pushedAuthorizationRequestEndpoint,
+            challengeEndpoint: challengeEndpoint,
             supportsAuthorizationDetails: supportsAuthorizationDetails,
             advertisesAuthorizationServers: advertisesAuthorizationServers,
             supportsDPoP: supportsDPoP, supportsWalletAttestation: supportsWalletAttestation,

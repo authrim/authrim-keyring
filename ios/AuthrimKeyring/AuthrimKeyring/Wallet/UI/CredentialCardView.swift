@@ -46,6 +46,14 @@ struct CredentialCardView: View {
                             .background(.white)
                             .clipShape(.rect(cornerRadius: 6))
                             .accessibilityHidden(true)
+                    } else if let picture = credential.pictureImage {
+                        Image(uiImage: picture)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 56)
+                            .clipShape(.rect(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(foreground.opacity(0.25)))
+                            .accessibilityHidden(true)
                     } else {
                         CredentialArtworkLogo(credential: credential, size: 44)
                     }

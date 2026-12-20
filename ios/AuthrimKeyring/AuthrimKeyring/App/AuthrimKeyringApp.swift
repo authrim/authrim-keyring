@@ -96,8 +96,12 @@ struct AuthrimKeyringApp: App {
                     providerIssuer: providerIssuer, providerRoots: deployment.providerRoots),
                 builtInIssuers: deployment.credentialIssuers, store: developerStore, registry: registry)
         }
+        let haipPresentation = HAIPPresentationClient(
+            roots: deployment?.authrimRoots ?? [],
+            developerIssuers: registry)
         let wallet = WalletModel(
-            issuance: issuance, store: store, login: login, developerIssuers: haip == nil ? nil : registry,
+            issuance: issuance, store: store, login: login, haipPresentation: haipPresentation,
+            developerIssuers: haip == nil ? nil : registry,
             builtInIssuers: haip == nil ? [] : (deployment?.credentialIssuers ?? []).sorted().compactMap { URL(string: $0) },
             statusChecker: CredentialStatusChecker(trust: statusTrust))
         return (wallet, developer)

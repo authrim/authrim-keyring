@@ -17,10 +17,12 @@ struct PresentationView: View {
     }
 
     var body: some View {
-        if HAIPLoginLink.isLoginLink(link) {
+        if (try? HAIPLoginLink(link)) != nil {
             HAIPLoginView(link: link, showsCancel: showsCancel, onClose: onClose)
-        } else {
+        } else if (try? PresentationLink(link)) != nil {
             requestBody
+        } else {
+            HAIPPresentationView(link: link, showsCancel: showsCancel, onClose: onClose)
         }
     }
 

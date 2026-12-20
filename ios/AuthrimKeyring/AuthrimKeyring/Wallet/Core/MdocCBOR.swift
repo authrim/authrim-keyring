@@ -49,6 +49,11 @@ nonisolated enum CBORValue: Sendable, Equatable {
 
     // MARK: Accessors
 
+    var uint64Value: UInt64? {
+        if case .unsigned(let u) = self { return u }
+        return nil
+    }
+
     var intValue: Int64? {
         switch self {
         case .unsigned(let u) where u <= UInt64(Int64.max): return Int64(u)
@@ -84,6 +89,15 @@ nonisolated enum CBORValue: Sendable, Equatable {
             }
         }
         return self
+    }
+
+    func requiredTag(_ expected: UInt64) -> CBORValue? {
+        guard case .tag(let number, let box) = self, number == expected else { return nil }
+        return box.value
+    }
+
+    subscript(_ key: UInt64) -> CBORValue? {
+        mapEntries?.first { $0.0 == .unsigned(key) }?.1
     }
 
     subscript(key: String) -> CBORValue? {

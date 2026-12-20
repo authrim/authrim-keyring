@@ -10,9 +10,13 @@ extension StoredCredential {
     /// Decodes a `picture` or `portrait` claim (`data:image/<jpeg|png|webp>;base64,...`) from the
     /// full credential so portraits render cleanly on cards and detail tables.
     var pictureImage: UIImage? {
-        let dataURL = fullClaimString(named: "picture") ?? fullClaimString(named: "portrait")
-        guard let dataURL else { return nil }
-        return Self.decodeImageDataURL(dataURL)
+        for name in ["picture", "portrait"] {
+            if let dataURL = fullClaimString(named: name),
+               let image = Self.decodeImageDataURL(dataURL) {
+                return image
+            }
+        }
+        return nil
     }
 
     /// Whether a claim row represents a `picture` or `portrait` image claim.
@@ -28,6 +32,9 @@ extension StoredCredential {
     }
 
     private func fullClaimString(named target: String) -> String? {
+        if isMdoc {
+            return MdocVerifier.imageDataURL(named: target, from: sdJwt) ?? claims[target]
+        }
         guard let parsed = try? ParsedSDJWT(sdJwt) else { return claims[target] }
         for disclosure in parsed.disclosures {
             guard let data = Base64URL.decode(disclosure),

@@ -63,6 +63,7 @@ nonisolated enum MdocPresentation {
             var tokens: [String] = []
             var seen = Set<String>()
             var labels: [String] = []
+            var retainedLabels = Set<String>()
             for claim in subset {
                 guard claim.path.count == 2,
                       case .key(let nsName) = claim.path[0],
@@ -76,15 +77,21 @@ nonisolated enum MdocPresentation {
                     else { return nil }
                 }
                 let token = "\(nsName)\0\(elementID)"
+                let label = (elementNamespaceCounts[elementID] ?? 1) > 1
+                    ? "\(nsName).\(elementID)"
+                    : elementID
                 if seen.insert(token).inserted {
                     tokens.append(token)
-                    let label = (elementNamespaceCounts[elementID] ?? 1) > 1
-                        ? "\(nsName).\(elementID)"
-                        : elementID
                     labels.append(label)
                 }
+                if claim.intentToRetain == true {
+                    retainedLabels.insert(label)
+                }
             }
-            return SDJWTDisclosureSelection(disclosures: tokens, sharedClaimLabels: labels)
+            return SDJWTDisclosureSelection(
+                disclosures: tokens,
+                sharedClaimLabels: labels,
+                retainedClaimLabels: retainedLabels)
         }
 
         if let claimSets, !claimSets.isEmpty {

@@ -76,7 +76,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         let supportsWalletAttestation = URL(string: parsed.credentialIssuer).map {
             walletAttestationProvider?.supports(issuer: $0) == true
         } == true
-        let verified = try await IssuerMetadata.resolve(
+        let resolved = try await IssuerMetadata.resolve(
             offer: parsed, http: http, preferredLanguages: languages(),
             supportsKeyAttestation: supportsKeyAttestation,
             canAuthenticateWithWalletAttestation: supportsWalletAttestation,
@@ -84,18 +84,25 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         // A configured ecosystem certificate policy applies to its issuer and credential type
         // regardless of the untrusted QR wrapper. HAIP links additionally require a policy for
         // every supported configuration before the one-time code is redeemed.
-        let x509ConfigurationIDs = Set(verified.configurations.compactMap { configuration in
-            issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true
+        let x509ConfigurationIDs = Set(resolved.configurations.compactMap { configuration in
+            issuerCertificateTrustSource?.supports(issuer: resolved.issuer, vct: configuration.vct) == true
                 ? configuration.id : nil
         })
-        let hasMdocConfiguration = verified.configurations.contains { $0.format == MdocVerifier.formatIdentifier }
-        if isHAIPOffer || hasMdocConfiguration {
-            let requiredIDs = isHAIPOffer
-                ? Set(verified.configurations.map(\.id))
-                : Set(verified.configurations.filter { $0.format == MdocVerifier.formatIdentifier }.map(\.id))
-            guard requiredIDs.isSubset(of: x509ConfigurationIDs) else {
+        let verified: VerifiedIssuer
+        if isHAIPOffer {
+            guard Set(resolved.configurations.map(\.id)).isSubset(of: x509ConfigurationIDs) else {
                 throw WalletError.unsupportedIssuerCertificateTrust
             }
+            verified = resolved
+        } else {
+            // For ordinary mixed-format offers, keep supported SD-JWT configurations and only those
+            // mdoc configurations backed by an independently configured certificate trust policy.
+            guard let filtered = resolved.filteringConfigurations({ config in
+                config.format != MdocVerifier.formatIdentifier || x509ConfigurationIDs.contains(config.id)
+            }) else {
+                throw WalletError.unsupportedIssuerCertificateTrust
+            }
+            verified = filtered
         }
         // Check that a configured ecosystem list is independently trusted and still fresh before
         // presenting a one-time-code offer. Recheck at issuance in case it expires meanwhile.
@@ -124,7 +131,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         var renewals: [String: StoredCredential] = [:]
         if !hints.isEmpty {
             let stored = try store.loadAllCountingSkipped()
-            for configuration in verified.configurations {
+            for configuration in verified.configurations where configuration.format != MdocVerifier.formatIdentifier {
                 if let renewal = HolderKeyRenewal.renewable(
                     from: stored.items, issuer: verified.issuer, vct: configuration.vct, hints: hints)
                 {

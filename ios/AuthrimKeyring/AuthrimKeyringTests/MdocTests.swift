@@ -244,6 +244,183 @@ struct MdocTests {
         ])
         return Base64URL.encode(CBOREncoder.encode(issuerSigned))
     }
+
+    @Test func mdocPreservesIntentToRetainThroughClaimSets() throws {
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let ns = "org.iso.18013.5.1"
+        let base64url = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: ns,
+            elements: [
+                ("family_name", .text("Yamada")),
+                ("document_number", .text("DL-999")),
+            ],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+
+        let claims = [
+            DCQLClaimQuery(
+                id: "c_name",
+                path: [.key(ns), .key("family_name")],
+                allowedValuesJSON: nil,
+                intentToRetain: false),
+            DCQLClaimQuery(
+                id: "c_docnum",
+                path: [.key(ns), .key("document_number")],
+                allowedValuesJSON: nil,
+                intentToRetain: true),
+        ]
+        let selection = try #require(MdocPresentation.select(
+            from: base64url,
+            claims: claims,
+            claimSets: [["c_name", "c_docnum"]]))
+        #expect(selection.sharedClaimLabels == ["family_name", "document_number"])
+        #expect(selection.retainedClaimLabels == Set(["document_number"]))
+    }
+
+    @Test func mdocSupportsUnsignedDigestIDAboveInt64MaxAndBoundsDisplayValues() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let ns = "org.iso.18013.5.1"
+        let bigDigestID: UInt64 = UInt64(Int64.max) + 42
+        let longText = String(repeating: "A", count: 1_000)
+
+        let itemMap: CBORValue = .map([
+            (.text("digestID"), .unsigned(bigDigestID)),
+            (.text("random"), .bytes(Data(repeating: 0x33, count: 16))),
+            (.text("elementIdentifier"), .text("family_name")),
+            (.text("elementValue"), .text(longText)),
+        ])
+        let taggedItem = CBORValue.tagged(24, .bytes(CBOREncoder.encode(itemMap)))
+        let digest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
+
+        let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+        let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+        let coseKey: CBORValue = .map([
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bytes(yBytes)),
+        ])
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        let mso: CBORValue = .map([
+            (.text("version"), .text("1.0")),
+            (.text("digestAlgorithm"), .text("SHA-256")),
+            (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(bigDigestID), .bytes(digest))]))])),
+            (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("validityInfo"), .map([
+                (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+            ])),
+        ])
+        let issuerAuth = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+            sign: { try leafKey.signature(for: $0).rawRepresentation })
+        let issuerSigned: CBORValue = .map([
+            (.text("nameSpaces"), .map([(.text(ns), .array([taggedItem]))])),
+            (.text("issuerAuth"), issuerAuth),
+        ])
+        let encoded = Base64URL.encode(CBOREncoder.encode(issuerSigned))
+        let verified = try await MdocVerifier.verify(
+            encoded,
+            issuer: URL(string: "https://issuer.example.com")!,
+            expectedDocType: "org.iso.18013.5.1.mDL",
+            holderKey: deviceJWK,
+            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            requiresX509IssuerTrust: true,
+            now: Self.now)
+        #expect(verified.claims["family_name"]?.count == SDJWTVerifier.maxClaimValueLength)
+    }
+
+    @Test func mdocRejectsUntaggedValidityDate() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+        let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+        let coseKey: CBORValue = .map([
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bytes(yBytes)),
+        ])
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        let mso: CBORValue = .map([
+            (.text("version"), .text("1.0")),
+            (.text("digestAlgorithm"), .text("SHA-256")),
+            (.text("valueDigests"), .map([])),
+            (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("validityInfo"), .map([
+                (.text("signed"), .text(fmt.string(from: Self.now))), // Missing mandatory Tag 0
+                (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+            ])),
+        ])
+        let issuerAuth = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+            sign: { try leafKey.signature(for: $0).rawRepresentation })
+        let encoded = Base64URL.encode(CBOREncoder.encode(.map([(.text("issuerAuth"), issuerAuth)])))
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                encoded,
+                issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: "org.iso.18013.5.1.mDL",
+                holderKey: deviceJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true,
+                now: Self.now)
+        }
+    }
+
+    @Test func pictureImageFallsBackFromNonImagePictureToPortrait() {
+        // 1x1 transparent PNG
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let cred = StoredCredential(
+            id: UUID(),
+            issuer: URL(string: "https://issuer.example.com")!,
+            issuerDisplayName: "Issuer",
+            credentialConfigurationId: "pid",
+            vct: "urn:eudi:pid:1",
+            credentialName: "PID",
+            claims: [
+                "picture": "https://issuer.example.com/avatar.jpg",
+                "portrait": "data:image/png;base64," + pngBase64,
+            ],
+            issuedAt: Date(),
+            expiresAt: Date().addingTimeInterval(3600),
+            keyTag: "tag",
+            confirmationCode: "1234",
+            sdJwt: "not-a-jwt",
+            secondFactorRegisteredAt: nil,
+            credentialDisplay: nil)
+        #expect(cred.pictureImage != nil)
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

@@ -207,8 +207,22 @@ struct HAIPPresentationView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             ForEach(answer.selection.sharedClaimLabels, id: \.self) { label in
-                                Label(label, systemImage: "checkmark.circle")
-                                    .font(.subheadline)
+                                HStack(alignment: .firstTextBaseline) {
+                                    Label(label, systemImage: "checkmark.circle")
+                                        .font(.subheadline)
+                                    if answer.selection.retainedClaimLabels.contains(label) {
+                                        Spacer()
+                                        Text("Will be retained")
+                                            .font(.caption)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                            if !answer.selection.retainedClaimLabels.isEmpty {
+                                Text("Marked claims may be stored by \(request.verifierHost) after verification.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 2)
                             }
                         }
                         .padding(.vertical, 2)

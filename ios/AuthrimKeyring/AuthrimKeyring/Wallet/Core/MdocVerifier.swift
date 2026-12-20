@@ -59,10 +59,10 @@ nonisolated enum MdocVerifier {
             throw WalletError.invalidCredential("The mdoc issuerAuth signature is invalid.")
         }
 
-        // Decode MobileSecurityObject (Tag 24 wrapped inside issuerAuth payload)
+        // Decode MobileSecurityObject (mandatory Tag 24 wrapped inside issuerAuth payload)
         guard let payloadBytes = issuerAuth.payload,
               let msoOuter = try? CBORDecoder.decode(payloadBytes),
-              let msoBytes = msoOuter.unwrappedTag(24).bytesValue,
+              let msoBytes = msoOuter.requiredTag(24)?.bytesValue,
               let mso = try? CBORDecoder.decode(msoBytes)
         else {
             throw WalletError.invalidCredential("The mdoc MobileSecurityObject could not be decoded.")
@@ -78,11 +78,11 @@ nonisolated enum MdocVerifier {
             throw WalletError.invalidCredential("The mdoc docType does not match the requested credential.")
         }
 
-        // Validity window (ISO/IEC 18013-5 §9.1.2.4 requires signed, validFrom, validUntil)
+        // Validity window (ISO/IEC 18013-5 §9.1.2.4 requires Tag 0 tdate for signed, validFrom, validUntil)
         guard let validityInfo = mso["validityInfo"],
-              let signedText = validityInfo["signed"]?.unwrappedTag(0).textValue,
-              let validFromText = validityInfo["validFrom"]?.unwrappedTag(0).textValue,
-              let validUntilText = validityInfo["validUntil"]?.unwrappedTag(0).textValue,
+              let signedText = validityInfo["signed"]?.requiredTag(0)?.textValue,
+              let validFromText = validityInfo["validFrom"]?.requiredTag(0)?.textValue,
+              let validUntilText = validityInfo["validUntil"]?.requiredTag(0)?.textValue,
               let signedAt = parseISO8601Date(signedText),
               let validFrom = parseISO8601Date(validFromText),
               let validUntil = parseISO8601Date(validUntilText),
@@ -131,7 +131,7 @@ nonisolated enum MdocVerifier {
                         throw WalletError.invalidCredential("Each IssuerSignedItem must be Tag 24 bstr.")
                     }
                     guard let item = try? CBORDecoder.decode(itemBytes),
-                          let digestID = item["digestID"]?.intValue,
+                          let digestID = item["digestID"]?.uint64Value,
                           let elementID = item["elementIdentifier"]?.textValue,
                           let elementValue = item["elementValue"]
                     else {
@@ -140,7 +140,7 @@ nonisolated enum MdocVerifier {
                     guard seenElementIDs.insert(elementID).inserted else {
                         throw WalletError.invalidCredential("Duplicate mdoc element identifier \(nsName).\(elementID).")
                     }
-                    guard let expectedDigest = nsDigests[Int(digestID)]?.bytesValue else {
+                    guard let expectedDigest = nsDigests[digestID]?.bytesValue else {
                         throw WalletError.invalidCredential("Missing digest for \(nsName).\(elementID).")
                     }
                     let actualDigest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
@@ -148,11 +148,14 @@ nonisolated enum MdocVerifier {
                         throw WalletError.invalidCredential("Digest mismatch for \(nsName).\(elementID).")
                     }
                     if let formatted = formatClaimValue(elementID: elementID, value: elementValue) {
-                        if displayClaims[elementID] == nil {
-                            displayClaims[elementID] = formatted
-                        } else {
-                            displayClaims["\(nsName).\(elementID)"] = formatted
+                        let key = displayClaims[elementID] == nil ? elementID : "\(nsName).\(elementID)"
+                        guard IssuerMetadata.sanitize(key) == key else {
+                            throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
                         }
+                        guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
+                            throw WalletError.invalidCredential("The mdoc credential has too many claims.")
+                        }
+                        displayClaims[key] = SDJWTVerifier.displayText(formatted)
                     }
                     nsJson[elementID] = jsonValue(from: elementValue)
                 }
@@ -225,6 +228,33 @@ nonisolated enum MdocVerifier {
     /// Extracts the leaf certificate DER from an issued `IssuerSigned` base64url string.
     static func leafCertificateDER(from base64url: String) -> Data? {
         certificateChainDER(from: base64url).first
+    }
+
+    /// Extracts the full untruncated image data URL for a `portrait` or `picture` element from
+    /// an `IssuerSigned` base64url string (since `displayClaims` bounds display text length).
+    static func imageDataURL(named target: String, from base64url: String) -> String? {
+        guard let raw = Base64URL.decode(base64url),
+              let issuerSigned = try? CBORDecoder.decode(raw),
+              let namespaces = issuerSigned["nameSpaces"]?.mapEntries
+        else { return nil }
+        for (_, itemsValue) in namespaces {
+            guard let items = itemsValue.arrayValue else { continue }
+            for taggedItem in items {
+                guard case .tag(24, let box) = taggedItem,
+                      let itemBytes = box.value.bytesValue,
+                      let item = try? CBORDecoder.decode(itemBytes),
+                      item["elementIdentifier"]?.textValue == target,
+                      let elementValue = item["elementValue"]
+                else { continue }
+                if case .bytes(let data) = elementValue {
+                    return "data:image/jpeg;base64," + data.base64EncodedString()
+                }
+                if let text = elementValue.textValue {
+                    return text
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: - Formatting Helpers

@@ -479,7 +479,7 @@ nonisolated enum HAIPPresentationRequestValidator {
     private static func verifierSupportsFormat(_ format: String, in vpFormats: [String: Any]?) -> Bool {
         guard let vpFormats else { return true }
         if format == "dc+sd-jwt" {
-            guard let sdJwtFormat = vpFormats["dc+sd-jwt"] as? [String: Any] else { return true }
+            guard let sdJwtFormat = vpFormats["dc+sd-jwt"] as? [String: Any] else { return false }
             if let sdAlgs = sdJwtFormat["sd-jwt_alg_values"] as? [String], !sdAlgs.contains("ES256") {
                 return false
             }
@@ -489,7 +489,7 @@ nonisolated enum HAIPPresentationRequestValidator {
             return true
         }
         if format == MdocVerifier.formatIdentifier {
-            guard let mdocFormat = vpFormats[MdocVerifier.formatIdentifier] as? [String: Any] else { return true }
+            guard let mdocFormat = vpFormats[MdocVerifier.formatIdentifier] as? [String: Any] else { return false }
             func supportsES256(_ raw: Any?) -> Bool {
                 guard let list = raw as? [Any], !list.isEmpty else { return true }
                 return list.contains { item in
@@ -627,7 +627,18 @@ nonisolated enum HAIPPresentationRequestValidator {
                     guard encoded.count == values.count else { throw invalid }
                     allowedValues = encoded
                 }
-                parsed.append(DCQLClaimQuery(id: claimID, path: path, allowedValuesJSON: allowedValues))
+                let intentToRetain: Bool?
+                if let rawRetain = item["intent_to_retain"] {
+                    guard let flag = rawRetain as? Bool else { throw invalid }
+                    intentToRetain = flag
+                } else {
+                    intentToRetain = nil
+                }
+                parsed.append(DCQLClaimQuery(
+                    id: claimID,
+                    path: path,
+                    allowedValuesJSON: allowedValues,
+                    intentToRetain: intentToRetain))
             }
             claims = parsed
         }

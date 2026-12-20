@@ -39,6 +39,22 @@ nonisolated struct VerifiedIssuer: Sendable {
     let additionalConfigurations: [VerifiedConfiguration]
 
     var configurations: [VerifiedConfiguration] { [configuration] + additionalConfigurations }
+
+    func filteringConfigurations(_ keep: (VerifiedConfiguration) -> Bool) -> VerifiedIssuer? {
+        let kept = configurations.filter(keep)
+        guard let first = kept.first else { return nil }
+        return VerifiedIssuer(
+            issuer: issuer, authorizationServer: authorizationServer,
+            displayName: displayName, displayDirection: displayDirection, issuerLogo: issuerLogo,
+            credentialEndpoint: credentialEndpoint, deferredCredentialEndpoint: deferredCredentialEndpoint,
+            notificationEndpoint: notificationEndpoint, nonceEndpoint: nonceEndpoint,
+            tokenEndpoint: tokenEndpoint, authorizationEndpoint: authorizationEndpoint,
+            pushedAuthorizationRequestEndpoint: pushedAuthorizationRequestEndpoint,
+            challengeEndpoint: challengeEndpoint, supportsAuthorizationDetails: supportsAuthorizationDetails,
+            advertisesAuthorizationServers: advertisesAuthorizationServers,
+            supportsDPoP: supportsDPoP, supportsWalletAttestation: supportsWalletAttestation,
+            configuration: first, additionalConfigurations: Array(kept.dropFirst()))
+    }
 }
 
 nonisolated enum IssuerMetadata {

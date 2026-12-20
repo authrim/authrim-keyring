@@ -13,7 +13,7 @@ nonisolated protocol IssuerCertificateTrustSource: Sendable {
     func trustedRootsForMdoc(for chainDER: [Data], issuer: URL, docType: String) async throws -> [Data]
 }
 
-extension IssuerCertificateTrustSource {
+nonisolated extension IssuerCertificateTrustSource {
     func supportsMdoc(issuer: URL, docType: String) -> Bool { false }
     func prepare(issuer: URL, vct: String) async throws {}
     func prepareMdoc(issuer: URL, docType: String) async throws {

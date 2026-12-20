@@ -108,7 +108,7 @@ struct StoredCredential: Codable, Identifiable, Sendable, Hashable {
     /// Credential format (`"dc+sd-jwt"` when nil, or `"mso_mdoc"`).
     var credentialFormat: String? = nil
 
-    var isMdoc: Bool { credentialFormat == MdocVerifier.formatIdentifier }
+    nonisolated var isMdoc: Bool { credentialFormat == MdocVerifier.formatIdentifier }
 }
 
 enum WalletError: Error, Equatable, Sendable {

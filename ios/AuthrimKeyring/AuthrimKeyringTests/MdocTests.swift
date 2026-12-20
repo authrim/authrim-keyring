@@ -1089,6 +1089,54 @@ struct MdocTests {
         let encoded = CBOREncoder.encode(.map([(.int(-1), .int(2)), (.int(24), .int(1))]))
         #expect(encoded == Data([0xa2, 0x18, 0x18, 0x01, 0x20, 0x02]))
     }
+
+    @Test func mdocDisplayClaimsMatchExactNamespaceAndIdentifierCounting() async throws {
+        // 1. Metadata describes `family_name` in two namespaces (`ns1`, `ns2`), but credential only has `ns1`.
+        // Missing `ns2` must NOT fall back to `ns1`'s unqualified value or emit a duplicate row ID.
+        let payload1 = try JSONSerialization.data(withJSONObject: ["ns1": ["family_name": "Yamada"]])
+        let verified1 = VerifiedCredential(
+            issuedAt: Self.now,
+            expiresAt: Self.now.addingTimeInterval(3600),
+            claims: ["family_name": "Yamada"],
+            resolvedPayload: payload1,
+            selectivelyDisclosedPaths: [],
+            hasUndisclosedClaims: false)
+        let sources1 = CredentialDisplayMetadata.claimSources([
+            ["path": ["ns2", "family_name"], "display": [["name": "Wrong NS Label", "locale": "en"]]],
+            ["path": ["ns1", "family_name"], "display": [["name": "Correct NS Label", "locale": "en"]]],
+        ], languages: ["en"])
+        let resolved1 = try await CredentialDisplayMetadata.resolve(
+            issuerSource: nil, sdJwt: "", vct: "org.example.doc",
+            issuerClaimSources: sources1, http: WalletHTTP(), languages: ["en"],
+            verified: verified1, skipTypeMetadata: true)
+        let rows1 = try #require(resolved1.display?.claimDisplays)
+        #expect(rows1.count == 1)
+        #expect(rows1[0].label == "Correct NS Label")
+        #expect(rows1[0].value == "Yamada")
+
+        // 2. Namespace `ns` contains both `name` and `ns.name` (neither is duplicated across namespaces,
+        // so both are unqualified in verified.claims). Metadata for ["ns", "name"] must bind to `name`.
+        let payload2 = try JSONSerialization.data(withJSONObject: ["ns": ["name": "Alice", "ns.name": "Qualified"]])
+        let verified2 = VerifiedCredential(
+            issuedAt: Self.now,
+            expiresAt: Self.now.addingTimeInterval(3600),
+            claims: ["name": "Alice", "ns.name": "Qualified"],
+            resolvedPayload: payload2,
+            selectivelyDisclosedPaths: [],
+            hasUndisclosedClaims: false)
+        let sources2 = CredentialDisplayMetadata.claimSources([
+            ["path": ["ns", "name"], "display": [["name": "Plain Name", "locale": "en"]]],
+            ["path": ["ns", "ns.name"], "display": [["name": "Dotted Name", "locale": "en"]]],
+        ], languages: ["en"])
+        let resolved2 = try await CredentialDisplayMetadata.resolve(
+            issuerSource: nil, sdJwt: "", vct: "org.example.doc",
+            issuerClaimSources: sources2, http: WalletHTTP(), languages: ["en"],
+            verified: verified2, skipTypeMetadata: true)
+        let rows2 = try #require(resolved2.display?.claimDisplays)
+        #expect(rows2.count == 2)
+        #expect(rows2.first(where: { $0.label == "Plain Name" })?.value == "Alice")
+        #expect(rows2.first(where: { $0.label == "Dotted Name" })?.value == "Qualified")
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

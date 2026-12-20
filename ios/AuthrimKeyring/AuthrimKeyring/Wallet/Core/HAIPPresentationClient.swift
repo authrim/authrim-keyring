@@ -133,6 +133,7 @@ nonisolated final class HAIPPresentationClient: Sendable {
 
     // MARK: - Preview & Validate
 
+    @concurrent
     func preview(link text: String, credentials: [StoredCredential]) async throws -> HAIPPresentationRequest {
         let link = try HAIPPresentationLink(text)
         guard let host = link.requestURI.host?.lowercased(), !host.isEmpty else {

@@ -217,32 +217,37 @@ nonisolated enum CredentialDisplayMetadata {
         var rows: [CredentialDisplayClaim] = []
         var usedPaths = Set<[SDJWTVCTypeMetadata.PathPart]>()
         var namedTopLevel = Set<String>()
+        var mdocElementNamespaceCounts: [String: Int] = [:]
+        if isMdoc {
+            for (_, nsRaw) in payload {
+                guard let nsDict = nsRaw as? [String: Any] else { continue }
+                for elemID in nsDict.keys {
+                    mdocElementNamespaceCounts[elemID, default: 0] += 1
+                }
+            }
+        }
         for source in typeSources + issuerSources {
             guard rows.count < SDJWTVerifier.maxDisplayedClaims else { break }
             if isMdoc {
                 guard source.path.count == 2,
                       case .name(let ns) = source.path[0],
                       case .name(let elem) = source.path[1],
-                      !usedPaths.contains(source.path)
+                      !usedPaths.contains(source.path),
+                      let nsDict = payload[ns] as? [String: Any],
+                      nsDict[elem] != nil
                 else { continue }
-                let probe = SDJWTVCTypeMetadata.Claim(
-                    path: source.path, mandatory: nil, sd: nil, svgID: nil, display: nil)
-                guard SDJWTVCTypeMetadata.values(for: probe, in: payload) != nil else { continue }
-                let qualifiedKey = "\(ns).\(elem)"
-                let displayKey: String
-                if credential.claims[qualifiedKey] != nil {
-                    displayKey = qualifiedKey
-                } else if credential.claims[elem] != nil {
-                    displayKey = elem
-                } else {
-                    continue
-                }
+                let displayKey = (mdocElementNamespaceCounts[elem] ?? 1) > 1
+                    ? "\(ns).\(elem)"
+                    : elem
+                guard !namedTopLevel.contains(displayKey),
+                      let displayValue = credential.claims[displayKey]
+                else { continue }
                 usedPaths.insert(source.path)
                 namedTopLevel.insert(displayKey)
                 rows.append(CredentialDisplayClaim(
                     id: "n" + Base64URL.encode(Data(displayKey.utf8)),
                     label: source.label,
-                    value: credential.claims[displayKey] ?? "",
+                    value: displayValue,
                     description: source.description,
                     direction: source.direction))
                 continue

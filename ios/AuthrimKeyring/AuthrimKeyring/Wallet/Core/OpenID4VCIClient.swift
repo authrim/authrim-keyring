@@ -102,7 +102,11 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         // presenting a one-time-code offer. Recheck at issuance in case it expires meanwhile.
         if let issuerCertificateTrustSource {
             for configuration in verified.configurations where x509ConfigurationIDs.contains(configuration.id) {
-                try await issuerCertificateTrustSource.prepare(issuer: verified.issuer, vct: configuration.vct)
+                if configuration.format == MdocVerifier.formatIdentifier {
+                    try await issuerCertificateTrustSource.prepareMdoc(issuer: verified.issuer, docType: configuration.vct)
+                } else {
+                    try await issuerCertificateTrustSource.prepare(issuer: verified.issuer, vct: configuration.vct)
+                }
             }
         }
         // The wallet-initiated entry asks for the identity credential only: an issuer whose metadata
@@ -211,7 +215,11 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             guard let issuerCertificateTrustSource else {
                 throw WalletError.unsupportedIssuerCertificateTrust
             }
-            try await issuerCertificateTrustSource.prepare(issuer: issuer.issuer, vct: configuration.vct)
+            if configuration.format == MdocVerifier.formatIdentifier {
+                try await issuerCertificateTrustSource.prepareMdoc(issuer: issuer.issuer, docType: configuration.vct)
+            } else {
+                try await issuerCertificateTrustSource.prepare(issuer: issuer.issuer, vct: configuration.vct)
+            }
         }
 
         // Fetch a public issuer nonce and validate each required key attestation before the
@@ -243,7 +251,11 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 guard let issuerCertificateTrustSource else {
                     throw WalletError.unsupportedIssuerCertificateTrust
                 }
-                try await issuerCertificateTrustSource.prepare(issuer: issuer.issuer, vct: configuration.vct)
+                if configuration.format == MdocVerifier.formatIdentifier {
+                    try await issuerCertificateTrustSource.prepareMdoc(issuer: issuer.issuer, docType: configuration.vct)
+                } else {
+                    try await issuerCertificateTrustSource.prepare(issuer: issuer.issuer, vct: configuration.vct)
+                }
             }
             authorization = try await requestToken(
                 pending, transactionCode: preview.transactionCode == nil ? nil : code,
@@ -936,7 +948,9 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         var response = try await sendCredentialRequest()
         // 424 `temporarily_unavailable` decided nothing: the same token and proof may be sent again.
         // Only for the identity credential, whose server leaves the token usable after a 424.
-        for _ in 0..<2 where configuration.vct == IdentityCredential.vct && IssuerErrorResponse.isRetryable(response) {
+        for _ in 0..<2 where configuration.format == "dc+sd-jwt"
+            && configuration.vct == IdentityCredential.vct
+            && IssuerErrorResponse.isRetryable(response) {
             try await Task.sleep(for: credentialRetryDelay)
             await authorization.dpop?.remember(response.dpopNonce, from: issuer.credentialEndpoint, role: .resourceServer)
             response = try await sendCredentialRequest()

@@ -97,6 +97,9 @@ nonisolated enum MdocVerifier {
         guard validUntil > now else {
             throw WalletError.invalidCredential("The mdoc credential has expired.")
         }
+        // ISO/IEC 18013-5 §9.3.1: the Document Signer certificate must also have been valid at MSO signing time.
+        _ = try trustedDocumentSignerKey(
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: signedAt)
 
         // Holder key binding: MSO deviceKeyInfo.deviceKey must match our Secure Enclave holder key
         guard let deviceKeyRaw = mso["deviceKeyInfo"]?["deviceKey"],
@@ -106,9 +109,26 @@ nonisolated enum MdocVerifier {
             throw WalletError.invalidCredential("The mdoc credential is not bound to this device's key.")
         }
 
-        // Verify valueDigests for every IssuerSignedItem
-        guard let valueDigests = mso["valueDigests"] else {
-            throw WalletError.invalidCredential("The mdoc MSO is missing valueDigests.")
+        // Validate valueDigests structure independently of whether nameSpaces items are supplied.
+        guard let valueDigests = mso["valueDigests"],
+              let valueDigestsEntries = valueDigests.mapEntries
+        else {
+            throw WalletError.invalidCredential("The mdoc MSO is missing or has malformed valueDigests.")
+        }
+        for (nsKey, digestMapVal) in valueDigestsEntries {
+            guard nsKey.textValue != nil,
+                  let digestEntries = digestMapVal.mapEntries
+            else {
+                throw WalletError.invalidCredential("Malformed namespace entry in mdoc MSO valueDigests.")
+            }
+            for (digestIDKey, digestVal) in digestEntries {
+                guard digestIDKey.uint64Value != nil,
+                      let digestBytes = digestVal.bytesValue,
+                      digestBytes.count == 32
+                else {
+                    throw WalletError.invalidCredential("Malformed digest entry in mdoc MSO valueDigests.")
+                }
+            }
         }
         var displayClaims: [String: String] = [:]
         var jsonNamespaces: [String: [String: Any]] = [:]

@@ -122,10 +122,17 @@ struct CredentialIssuedView: View {
                 }
                 .multilineTextAlignment(.center)
 
-                Text("It is saved in your wallet. If the issuer shows a confirmation code, you can compare it from the credential’s details.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                if credential.isIdentityCredential || credential.isMdoc {
+                    Text("It is saved in your wallet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text("It is saved in your wallet. If the issuer shows a confirmation code, you can compare it from the credential’s details.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .padding()
         }
@@ -177,9 +184,15 @@ struct CredentialIssuedView: View {
                     .background(.fill.tertiary, in: .rect(cornerRadius: 12))
                 }
 
-                Text("You can review each credential and its key confirmation code in your wallet.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if credentials.contains(where: { !$0.isIdentityCredential && !$0.isMdoc }) {
+                    Text("You can review each credential and any applicable key confirmation code in your wallet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("You can review your saved credentials in your wallet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding()
         }

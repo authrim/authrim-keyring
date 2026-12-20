@@ -89,6 +89,12 @@ nonisolated struct CompositeIssuerTrust: IssuerCertificateTrustSource {
     func prepare(issuer: URL, vct: String) async throws {
         try await first(issuer, vct)?.prepare(issuer: issuer, vct: vct)
     }
+    func prepareMdoc(issuer: URL, docType: String) async throws {
+        guard let source = sources.first(where: { $0.supportsMdoc(issuer: issuer, docType: docType) }) else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        try await source.prepareMdoc(issuer: issuer, docType: docType)
+    }
     func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data] {
         guard let source = first(issuer, vct) else { throw WalletError.unsupportedIssuerCertificateTrust }
         return try await source.trustedRoots(for: chainDER, issuer: issuer, vct: vct)

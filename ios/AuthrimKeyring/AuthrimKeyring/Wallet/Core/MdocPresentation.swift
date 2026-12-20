@@ -73,8 +73,7 @@ nonisolated enum MdocPresentation {
                       let entry = available[nsName]?.first(where: { $0.id == elementID })
                 else { return nil }
                 if let allowed = claim.allowedValuesJSON {
-                    let jsonVal = MdocVerifier.jsonValue(from: entry.value)
-                    guard let canonical = SDJWTSelectiveDisclosure.canonicalScalarJSON(jsonVal),
+                    guard let canonical = Self.canonicalDCQLScalarJSON(from: entry.value),
                           allowed.contains(canonical)
                     else { return nil }
                 }
@@ -121,6 +120,25 @@ nonisolated enum MdocPresentation {
         }
 
         return evaluate(claims)
+    }
+
+    /// Converts supported scalar CBOR values directly to canonical JSON strings for DCQL `values`
+    /// equality without coercing byte strings or arbitrary tags into text.
+    private static func canonicalDCQLScalarJSON(from value: CBORValue) -> String? {
+        switch value {
+        case .text(let s):
+            return SDJWTSelectiveDisclosure.canonicalScalarJSON(s)
+        case .bool(let b):
+            return SDJWTSelectiveDisclosure.canonicalScalarJSON(b)
+        case .unsigned(let u):
+            return String(u)
+        case .negative(let n):
+            return String(n)
+        case .tag(1004, let box), .tag(0, let box):
+            return box.value.textValue.flatMap(SDJWTSelectiveDisclosure.canonicalScalarJSON)
+        default:
+            return nil
+        }
     }
 
     /// Computes RFC 7638 raw 32-byte SHA-256 JWK thumbprint for a P-256 EC public key.

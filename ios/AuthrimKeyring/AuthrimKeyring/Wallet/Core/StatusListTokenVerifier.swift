@@ -139,7 +139,16 @@ nonisolated enum StatusListTokenVerifier {
         guard let decoded = try? CBORDecoder.decode(data) else {
             throw invalid("the CWT status list could not be decoded")
         }
-        let coseRaw = decoded.unwrappedTag(61)
+        // RFC 8392 §6: when the outer CWT tag (61) is present, it MUST wrap a COSE tag (18 for COSE_Sign1).
+        let coseRaw: CBORValue
+        if case .tag(61, let box) = decoded {
+            guard case .tag(18, _) = box.value else {
+                throw invalid("the tagged CWT status list must wrap COSE_Sign1 tag 18")
+            }
+            coseRaw = box.value
+        } else {
+            coseRaw = decoded
+        }
         guard let cose = try? COSE.parseSign1(
             coseRaw,
             supportedCriticalHeaders: [Int64(COSE.headerAlg), 16, Int64(COSE.headerX5Chain)]

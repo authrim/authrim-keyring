@@ -797,10 +797,18 @@ struct MdocTests {
             payload: CBOREncoder.encode(cwtClaims),
             sign: { try leafKey.signature(for: $0).rawRepresentation })
         let verifiedCWT = try await StatusListTokenVerifier.verifyCWT(
-            data: CBOREncoder.encode(.tagged(61, cwt)),
+            data: CBOREncoder.encode(.tagged(61, .tagged(18, cwt))),
             uri: listURI, issuer: issuer, vct: "org.iso.18013.5.1.mDL",
             trust: StaticMdocTrustSource(roots: [rootDER]), now: Self.now)
         #expect(verifiedCWT.bits == 1)
+
+        // Tag 61 directly wrapping an untagged array (missing COSE_Sign1 tag 18) must be rejected
+        await #expect(throws: CredentialStatusUnknownReason.self) {
+            _ = try await StatusListTokenVerifier.verifyCWT(
+                data: CBOREncoder.encode(.tagged(61, cwt)),
+                uri: listURI, issuer: issuer, vct: "org.iso.18013.5.1.mDL",
+                trust: StaticMdocTrustSource(roots: [rootDER]), now: Self.now)
+        }
 
         // 2. mdoc JWT fallback without optional iss/exp succeeds with allowOptionalIssAndExp: true
         let jwtHeader: [String: Any] = [

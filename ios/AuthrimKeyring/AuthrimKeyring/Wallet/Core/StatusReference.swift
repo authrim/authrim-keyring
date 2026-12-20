@@ -13,6 +13,9 @@ nonisolated struct StatusReference: Sendable, Equatable {
     /// (`noReference`), or one that is malformed or points anywhere but the issuer's own host
     /// (`badReference`). `status` is never selectively disclosed, so it is in the signed JWT itself.
     static func of(_ credential: StoredCredential) throws -> StatusReference {
+        if credential.isMdoc {
+            return try ofMdoc(credential)
+        }
         guard let parsed = try? ParsedSDJWT(credential.sdJwt), let parts = JWS.parse(parsed.issuerJWT) else {
             throw CredentialStatusUnknownReason.badReference("the credential cannot be read")
         }
@@ -29,6 +32,35 @@ nonisolated struct StatusReference: Sendable, Equatable {
         }
         guard (parts.payload["iss"] as? String) == credential.issuer.absoluteString else {
             throw CredentialStatusUnknownReason.badReference("the credential names another issuer")
+        }
+        guard isOnIssuerHost(uri, issuer: credential.issuer) else {
+            throw CredentialStatusUnknownReason.badReference("uri is not https on the issuer's host")
+        }
+        return StatusReference(index: index, uri: uri)
+    }
+
+    private static func ofMdoc(_ credential: StoredCredential) throws -> StatusReference {
+        guard let raw = Base64URL.decode(credential.sdJwt),
+              let issuerSigned = try? CBORDecoder.decode(raw),
+              let issuerAuthRaw = issuerSigned["issuerAuth"],
+              let issuerAuth = try? COSE.parseSign1(issuerAuthRaw),
+              let payloadBytes = issuerAuth.payload,
+              let msoOuter = try? CBORDecoder.decode(payloadBytes),
+              let msoBytes = msoOuter.requiredTag(24)?.bytesValue,
+              let mso = try? CBORDecoder.decode(msoBytes)
+        else {
+            throw CredentialStatusUnknownReason.badReference("the mdoc credential cannot be read")
+        }
+        guard let status = mso["status"] else { throw CredentialStatusUnknownReason.noReference }
+        guard let list = status["status_list"] else { throw CredentialStatusUnknownReason.noReference }
+        guard let idxU64 = list["idx"]?.uint64Value,
+              idxU64 <= UInt64(maxIndex),
+              let index = Int(exactly: idxU64)
+        else {
+            throw CredentialStatusUnknownReason.badReference("idx is not a usable index")
+        }
+        guard let text = list["uri"]?.textValue, text.utf8.count <= maxURILength, let uri = URL(string: text) else {
+            throw CredentialStatusUnknownReason.badReference("uri is not a URL")
         }
         guard isOnIssuerHost(uri, issuer: credential.issuer) else {
             throw CredentialStatusUnknownReason.badReference("uri is not https on the issuer's host")

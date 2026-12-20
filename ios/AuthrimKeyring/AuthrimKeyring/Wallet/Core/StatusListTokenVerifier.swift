@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A Token Status List that passed every check, with its bits ready to read.
@@ -98,6 +99,82 @@ nonisolated enum StatusListTokenVerifier {
               (key.alg ?? "ES256") == "ES256", key.use == nil || key.use == "sig"
         else { throw invalid("the issuer publishes no single key for this token") }
         return key
+    }
+
+    /// Verifies a `statuslist+cwt` Token Status List (draft-ietf-oauth-status-list §5.2) for `mso_mdoc`.
+    static func verifyCWT(
+        data: Data, uri: URL, issuer: URL, vct: String,
+        trust: (any IssuerCertificateTrustSource)?, now: Date
+    ) async throws -> VerifiedStatusList {
+        guard let decoded = try? CBORDecoder.decode(data) else {
+            throw invalid("the CWT status list could not be decoded")
+        }
+        let coseRaw = decoded.unwrappedTag(61)
+        guard let cose = try? COSE.parseSign1(coseRaw) else {
+            throw invalid("the CWT status list is not a COSE_Sign1")
+        }
+        guard cose.protectedHeaders[COSE.headerAlg]?.intValue == Int64(COSE.algES256) else {
+            throw invalid("the CWT status list is not signed with ES256")
+        }
+        guard !cose.x5chain.isEmpty else {
+            throw invalid("the CWT status list has no x5chain")
+        }
+        guard let trust, trust.supports(issuer: issuer, vct: vct) else {
+            throw invalid("no certificate trust policy is configured for this mdoc status list")
+        }
+        let signingKey: P256.Signing.PublicKey
+        do {
+            let roots = try await trust.trustedRoots(for: cose.x5chain, issuer: issuer, vct: vct)
+            signingKey = try MdocVerifier.trustedDocumentSignerKey(
+                chainDER: cose.x5chain, trustedRootDER: roots, now: now)
+        } catch {
+            throw invalid("the CWT status list certificate is not trusted")
+        }
+        guard COSE.verifyES256(cose, key: signingKey), let payload = cose.payload,
+              let claims = try? CBORDecoder.decode(payload)
+        else {
+            throw invalid("the CWT status list signature is invalid")
+        }
+        guard claims[2]?.textValue == uri.absoluteString else {
+            throw invalid("CWT status list sub is not the list address")
+        }
+        guard let iatSec = claims[6]?.intValue else {
+            throw invalid("CWT status list is missing iat")
+        }
+        let issuedAt = Date(timeIntervalSince1970: TimeInterval(iatSec))
+        guard issuedAt <= now.addingTimeInterval(clockSkew) else {
+            throw invalid("CWT status list iat is in the future")
+        }
+        let expiresAt: Date
+        if let expSec = claims[4]?.intValue {
+            expiresAt = Date(timeIntervalSince1970: TimeInterval(expSec))
+            guard expiresAt > now else { throw invalid("CWT status list has expired") }
+        } else {
+            expiresAt = issuedAt.addingTimeInterval(maxTTL)
+        }
+        let rawTTL: TimeInterval
+        if let ttlSec = claims[65534]?.intValue {
+            rawTTL = TimeInterval(ttlSec)
+        } else {
+            rawTTL = defaultTTL
+        }
+        let ttl = min(max(rawTTL, minTTL), maxTTL)
+
+        guard let sl = claims[65533],
+              let bitsInt64 = sl["bits"]?.intValue,
+              let bits = Int(exactly: bitsInt64),
+              StatusListDecoder.validBits.contains(bits),
+              let lstBytes = sl["lst"]?.bytesValue
+        else {
+            throw invalid("CWT status_list claim is malformed")
+        }
+        let bytes: [UInt8]
+        do {
+            bytes = try StatusListDecoder.bytes(fromEncoded: Base64URL.encode(lstBytes))
+        } catch let failure as StatusListDecoder.Failure {
+            throw invalid(failure.reason)
+        }
+        return VerifiedStatusList(bytes: bytes, bits: bits, issuedAt: issuedAt, expiresAt: expiresAt, ttl: ttl)
     }
 
     private static func invalid(_ text: String) -> CredentialStatusUnknownReason { .invalidList(text) }

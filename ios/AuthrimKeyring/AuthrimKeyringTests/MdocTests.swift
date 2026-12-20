@@ -486,6 +486,83 @@ struct MdocTests {
         #expect(cred.pictureImage != nil)
         #expect(cred.pictureImage(forRowID: "raw:portrait", label: "portrait", in: resolved) != nil)
         #expect(cred.pictureImage(forRowID: "raw:picture", label: "picture", in: resolved) == nil)
+        // Label alone must never override a different claim's stable ID
+        #expect(cred.pictureImage(forRowID: "raw:picture", label: "Portrait", in: resolved) == nil)
+    }
+
+    @Test func cborRejectsDuplicateMapKeys() {
+        // Definite-length map with duplicate key "a": { "a": 1, "a": 2 }
+        let dupDefinite = Data([0xa2, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02])
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(dupDefinite)
+        }
+        // Indefinite-length map with duplicate key "a"
+        let dupIndefinite = Data([0xbf, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02, 0xff])
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(dupIndefinite)
+        }
+    }
+
+    @Test func statusReferenceReadsMdocMsoStatusList() throws {
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+        let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+        let coseKey: CBORValue = .map([
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bytes(yBytes)),
+        ])
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        let mso: CBORValue = .map([
+            (.text("version"), .text("1.0")),
+            (.text("digestAlgorithm"), .text("SHA-256")),
+            (.text("valueDigests"), .map([])),
+            (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("validityInfo"), .map([
+                (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+            ])),
+            (.text("status"), .map([
+                (.text("status_list"), .map([
+                    (.text("idx"), .unsigned(42)),
+                    (.text("uri"), .text("https://issuer.example.com/status/1")),
+                ])),
+            ])),
+        ])
+        let issuerAuth = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+            sign: { try leafKey.signature(for: $0).rawRepresentation })
+        let encoded = Base64URL.encode(CBOREncoder.encode(.map([(.text("issuerAuth"), issuerAuth)])))
+        let cred = StoredCredential(
+            id: UUID(),
+            issuer: URL(string: "https://issuer.example.com")!,
+            issuerDisplayName: "Issuer",
+            credentialConfigurationId: "org.iso.18013.5.1.mDL",
+            vct: "org.iso.18013.5.1.mDL",
+            credentialName: "mDL",
+            claims: [:],
+            issuedAt: Self.now,
+            expiresAt: Self.now.addingTimeInterval(3600),
+            keyTag: "tag",
+            confirmationCode: "1234",
+            sdJwt: encoded,
+            secondFactorRegisteredAt: nil,
+            credentialDisplay: nil,
+            credentialFormat: MdocVerifier.formatIdentifier)
+        let ref = try StatusReference.of(cred)
+        #expect(ref.index == 42)
+        #expect(ref.uri.absoluteString == "https://issuer.example.com/status/1")
     }
 }
 

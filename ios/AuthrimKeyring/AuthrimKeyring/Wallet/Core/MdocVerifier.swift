@@ -144,7 +144,8 @@ nonisolated enum MdocVerifier {
                     guard let expectedDigest = nsDigests[digestID]?.bytesValue else {
                         throw WalletError.invalidCredential("Missing digest for \(nsName).\(elementID).")
                     }
-                    let actualDigest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
+                    let itemWireBytes = box.rawEncodedTagBytes ?? CBOREncoder.encode(taggedItem)
+                    let actualDigest = Data(SHA256.hash(data: itemWireBytes))
                     guard actualDigest == expectedDigest else {
                         throw WalletError.invalidCredential("Digest mismatch for \(nsName).\(elementID).")
                     }

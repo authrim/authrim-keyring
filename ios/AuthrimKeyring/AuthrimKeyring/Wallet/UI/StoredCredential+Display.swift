@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -27,16 +28,14 @@ extension StoredCredential {
         return images["picture"] ?? images["portrait"]
     }
 
-    /// Returns the decoded image for a specific claim row only when that claim actually supplied
-    /// a valid image in `resolved` (avoiding repeated credential decodes and avoiding replacing
-    /// a non-image `picture` URL with a `portrait` image).
+    /// Returns the decoded image for a specific claim row only when that claim's stable ID matches
+    /// a claim that actually supplied a valid image in `resolved`.
     func pictureImage(forRowID id: String, label: String, in resolved: [String: UIImage]) -> UIImage? {
         guard !resolved.isEmpty else { return nil }
-        let lowerLabel = label.lowercased()
         for name in ["picture", "portrait"] {
             guard let image = resolved[name] else { continue }
             let encoded = Base64URL.encode(Data(name.utf8))
-            if id == "raw:" + name || id == "n" + encoded || id == "raw:" + encoded || lowerLabel == name {
+            if id == "raw:" + name || id == "n" + encoded || id == "raw:" + encoded {
                 return image
             }
         }
@@ -52,21 +51,25 @@ extension StoredCredential {
             return found
         }
         var found: [String: String] = [:]
-        if let parsed = try? ParsedSDJWT(sdJwt) {
+        if let parsed = try? ParsedSDJWT(sdJwt), let parts = JWS.parse(parsed.issuerJWT) {
+            // Only inspect top-level `_sd` disclosures so nested claims (e.g. representative.portrait)
+            // never override the holder's top-level picture/portrait.
+            let topLevelDigests = Set((parts.payload["_sd"] as? [String]) ?? [])
             for disclosure in parsed.disclosures {
+                let digest = Base64URL.encode(Data(SHA256.hash(data: Data(disclosure.utf8))))
+                guard topLevelDigests.contains(digest) else { continue }
                 guard let data = Base64URL.decode(disclosure),
                       let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
                       array.count == 3,
                       let name = array[1] as? String,
                       (name == "picture" || name == "portrait"),
+                      found[name] == nil,
                       let value = array[2] as? String
                 else { continue }
                 found[name] = value
             }
-            if let parts = JWS.parse(parsed.issuerJWT) {
-                for name in ["picture", "portrait"] where found[name] == nil {
-                    if let value = parts.payload[name] as? String { found[name] = value }
-                }
+            for name in ["picture", "portrait"] where found[name] == nil {
+                if let value = parts.payload[name] as? String { found[name] = value }
             }
         }
         for name in ["picture", "portrait"] where found[name] == nil {

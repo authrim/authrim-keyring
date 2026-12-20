@@ -17,7 +17,13 @@ nonisolated enum CBORValue: Sendable, Equatable {
 
     nonisolated final class Box: Sendable, Equatable {
         let value: CBORValue
-        init(_ value: CBORValue) { self.value = value }
+        /// Exact received bytes of a CBOR tag item when decoded from wire bytes,
+        /// preserved verbatim for ISO 18013-5 digest verification and DeviceResponse emission.
+        let rawEncodedTagBytes: Data?
+        init(_ value: CBORValue, rawEncodedTagBytes: Data? = nil) {
+            self.value = value
+            self.rawEncodedTagBytes = rawEncodedTagBytes
+        }
         static func == (lhs: Box, rhs: Box) -> Bool { lhs.value == rhs.value }
     }
 
@@ -161,8 +167,12 @@ nonisolated enum CBOREncoder {
                 out.append(v)
             }
         case .tag(let number, let box):
-            writeHead(major: 6, value: number, into: &out)
-            encode(box.value, into: &out)
+            if let raw = box.rawEncodedTagBytes {
+                out.append(raw)
+            } else {
+                writeHead(major: 6, value: number, into: &out)
+                encode(box.value, into: &out)
+            }
         case .bool(let flag):
             out.append(flag ? 0xf5 : 0xf4)
         case .null:
@@ -314,6 +324,9 @@ nonisolated struct CBORDecoder {
                     if bytes[offset] == 0xff { offset += 1; break }
                     let k = try readValue(depth: depth + 1)
                     let v = try readValue(depth: depth + 1)
+                    if entries.contains(where: { $0.0 == k }) {
+                        throw CBORError.invalidStructure("Duplicate CBOR map key")
+                    }
                     entries.append((k, v))
                 }
             } else {
@@ -323,14 +336,19 @@ nonisolated struct CBORDecoder {
                 for _ in 0..<Int(count) {
                     let k = try readValue(depth: depth + 1)
                     let v = try readValue(depth: depth + 1)
+                    if entries.contains(where: { $0.0 == k }) {
+                        throw CBORError.invalidStructure("Duplicate CBOR map key")
+                    }
                     entries.append((k, v))
                 }
             }
             return .map(entries)
         case 6:
+            let tagStart = offset - 1
             let tagNum = try readArg(info)
             let inner = try readValue(depth: depth + 1)
-            return .tagged(tagNum, inner)
+            let rawTagBytes = Data(bytes[tagStart..<offset])
+            return .tag(tagNum, CBORValue.Box(inner, rawEncodedTagBytes: rawTagBytes))
         case 7:
             switch info {
             case 20: return .bool(false)

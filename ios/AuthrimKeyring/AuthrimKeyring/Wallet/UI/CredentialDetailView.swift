@@ -19,7 +19,8 @@ struct CredentialDetailView: View {
                 CredentialFaceView(
                     credential: credential,
                     trust: wallet.trust(for: credential.issuer),
-                    resolvedPictures: pictures)
+                    resolvedPictures: pictures,
+                    isLoadingPictures: isLoadingPictures)
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)

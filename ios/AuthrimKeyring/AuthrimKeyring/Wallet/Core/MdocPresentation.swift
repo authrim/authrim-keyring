@@ -118,18 +118,34 @@ nonisolated enum MdocPresentation {
                 }
             }
             // Disambiguate any visible-label collisions across selected rows (e.g. `a`.`name` vs
-            // literal `a.name` in namespace `c`) so consent rows are always distinguishable.
+            // literal `a.name` in namespace `c`, or canonically equivalent NFC vs NFD identifiers
+            // in the same namespace) so consent rows are always visually distinguishable.
             var labelCounts: [String: Int] = [:]
             for item in entries {
                 labelCounts[item.label, default: 0] += 1
             }
+            let pass1Labels = entries.map { item in
+                (labelCounts[item.label] ?? 1) > 1
+                    ? "\(item.nsName) / \(item.elementID)"
+                    : item.label
+            }
+            var pass1Counts: [String: Int] = [:]
+            for label in pass1Labels {
+                pass1Counts[label, default: 0] += 1
+            }
             var labels: [String] = []
             var rows: [DisclosedClaimRow] = []
             var retainedLabels = Set<String>()
-            for item in entries {
-                let displayLabel = (labelCounts[item.label] ?? 1) > 1
-                    ? "\(item.nsName) / \(item.elementID)"
-                    : item.label
+            for (idx, item) in entries.enumerated() {
+                let candidate = pass1Labels[idx]
+                let displayLabel: String
+                if (pass1Counts[candidate] ?? 1) > 1 {
+                    let shortHash = Base64URL.encode(
+                        Data(SHA256.hash(data: Data("\(item.nsName)\0\(item.elementID)".utf8)).prefix(4)))
+                    displayLabel = "\(candidate) (\(shortHash))"
+                } else {
+                    displayLabel = candidate
+                }
                 labels.append(displayLabel)
                 rows.append(DisclosedClaimRow(
                     id: item.rowID, label: displayLabel, willBeRetained: item.willBeRetained))

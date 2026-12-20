@@ -408,6 +408,9 @@ nonisolated enum MdocVerifier {
             if elementID == "portrait" || elementID == "picture" {
                 return String(localized: "Image unavailable")
             }
+            if elementID == "signature_usual_mark" {
+                return String(localized: "Signature image")
+            }
             return Base64URL.encode(data)
         case .array(let items):
             let parts = items.compactMap { formatClaimValue(elementID: elementID, value: $0) }

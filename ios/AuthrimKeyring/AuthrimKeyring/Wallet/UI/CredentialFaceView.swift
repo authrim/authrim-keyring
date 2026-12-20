@@ -5,6 +5,7 @@ struct CredentialFaceView: View {
     let credential: StoredCredential
     let trust: IssuerTrust
     var resolvedPictures: [String: UIImage]? = nil
+    var isLoadingPictures: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var loadedPictures: [String: UIImage]? = nil
@@ -86,7 +87,9 @@ struct CredentialFaceView: View {
             }
             Spacer(minLength: 0)
             let pictures = resolvedPictures ?? loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
-            let claims = otherClaims(excludingPictures: pictures)
+            let loadingPictures = isLoadingPictures
+                || (resolvedPictures == nil && loadedPictures == nil && credential.cachedPictureImagesByClaimName == nil)
+            let claims = otherClaims(excludingPictures: pictures, isLoadingPictures: loadingPictures)
             let picture = credential.primaryPictureImage(in: pictures)
             HStack(alignment: .bottom, spacing: 14) {
                 if !claims.isEmpty {
@@ -187,7 +190,10 @@ struct CredentialFaceView: View {
     }
 
     /// The claims below the name; the full list is further down the screen.
-    private func otherClaims(excludingPictures pictures: [String: UIImage]) -> [CredentialDisplayClaim] {
+    private func otherClaims(
+        excludingPictures pictures: [String: UIImage],
+        isLoadingPictures: Bool
+    ) -> [CredentialDisplayClaim] {
         let metadataDisplays = credential.credentialDisplay?.claimDisplays
         let isMetadataDisplayRow = metadataDisplays != nil
         let stored = metadataDisplays ?? credential.sortedClaims.map {
@@ -201,6 +207,8 @@ struct CredentialFaceView: View {
         }
         rows.removeAll {
             StoredCredential.isEncodedImageDataURL($0.value) ||
+            (isLoadingPictures && credential.isPotentialImageRow(
+                rowID: $0.id, isMetadataDisplayRow: isMetadataDisplayRow)) ||
             credential.pictureImage(
                 forRowID: $0.id, label: $0.label, in: pictures,
                 isMetadataDisplayRow: isMetadataDisplayRow) != nil

@@ -350,11 +350,7 @@ struct MdocTests {
     }
 
     @Test func mdocRejectsUntaggedValidityDate() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let xBytes = try #require(Base64URL.decode(deviceJWK.x))
@@ -383,28 +379,27 @@ struct MdocTests {
         ])
         let issuerAuth = try COSE.makeSign1(
             protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
-            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(pki.leafDER)]))],
             payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
-            sign: { try leafKey.signature(for: $0).rawRepresentation })
+            sign: { try pki.leafKey.signature(for: $0).rawRepresentation })
         let encoded = Base64URL.encode(CBOREncoder.encode(.map([(.text("issuerAuth"), issuerAuth)])))
-        await #expect(throws: WalletError.self) {
+        do {
             _ = try await MdocVerifier.verify(
                 encoded,
                 issuer: URL(string: "https://issuer.example.com")!,
                 expectedDocType: "org.iso.18013.5.1.mDL",
                 holderKey: deviceJWK,
-                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
                 requiresX509IssuerTrust: true,
                 now: Self.now)
+            Issue.record("Expected untagged validity date to be rejected")
+        } catch let WalletError.invalidCredential(msg) {
+            #expect(msg.contains("validityInfo"))
         }
     }
 
     @Test func mdocRejectsIssuerSignedItemMissingRandom() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let ns = "org.iso.18013.5.1"
@@ -433,7 +428,7 @@ struct MdocTests {
             (.text("digestAlgorithm"), .text("SHA-256")),
             (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(0), .bytes(digest))]))])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
-            (.text("docType"), .text("eu.europa.ec.eudi.pid.1")),
+            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
             (.text("validityInfo"), .map([
                 (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
                 (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
@@ -442,23 +437,26 @@ struct MdocTests {
         ])
         let issuerAuth = try COSE.makeSign1(
             protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
-            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(pki.leafDER)]))],
             payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
-            sign: { try leafKey.signature(for: $0).rawRepresentation })
+            sign: { try pki.leafKey.signature(for: $0).rawRepresentation })
         let issuerSigned: CBORValue = .map([
             (.text("nameSpaces"), .map([(.text(ns), .array([taggedItem]))])),
             (.text("issuerAuth"), issuerAuth),
         ])
         let encoded = Base64URL.encode(CBOREncoder.encode(issuerSigned))
-        await #expect(throws: WalletError.self) {
+        do {
             _ = try await MdocVerifier.verify(
                 encoded,
                 issuer: URL(string: "https://issuer.example.com")!,
                 expectedDocType: "org.iso.18013.5.1.mDL",
                 holderKey: deviceJWK,
-                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
                 requiresX509IssuerTrust: true,
                 now: Self.now)
+            Issue.record("Expected IssuerSignedItem missing random to be rejected")
+        } catch let WalletError.invalidCredential(msg) {
+            #expect(msg.contains("IssuerSignedItem"))
         }
     }
 
@@ -588,11 +586,7 @@ struct MdocTests {
     }
 
     @Test func mdocEnforcesMinimum16ByteRandomBoundary() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let ns = "org.iso.18013.5.1"
@@ -628,24 +622,26 @@ struct MdocTests {
             ])
             let issuerAuth = try COSE.makeSign1(
                 protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
-                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(pki.leafDER)]))],
                 payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
-                sign: { try leafKey.signature(for: $0).rawRepresentation })
+                sign: { try pki.leafKey.signature(for: $0).rawRepresentation })
             return Base64URL.encode(CBOREncoder.encode(.map([
                 (.text("nameSpaces"), .map([(.text(ns), .array([taggedItem]))])),
                 (.text("issuerAuth"), issuerAuth),
             ])))
         }
 
-        // 15 bytes -> rejected
-        let pki = try Self.makeMDLConformingChain()
+        // 15 bytes -> rejected specifically as malformed IssuerSignedItem
         let tooShort = try buildWithRandomLength(15)
-        await #expect(throws: WalletError.self) {
+        do {
             _ = try await MdocVerifier.verify(
                 tooShort, issuer: URL(string: "https://issuer.example.com")!,
                 expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
-                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
                 requiresX509IssuerTrust: true, now: Self.now)
+            Issue.record("Expected 15-byte random to be rejected")
+        } catch let WalletError.invalidCredential(msg) {
+            #expect(msg.contains("IssuerSignedItem"))
         }
         // 16 bytes -> accepted with conforming mDL DS certificate
         let exactMinMdl = try Self.makeIssuerSigned(
@@ -719,11 +715,7 @@ struct MdocTests {
     }
 
     @Test func mdocRejectsEmptyDigestAndNamespaceCollections() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let xBytes = try #require(Base64URL.decode(deviceJWK.x))
@@ -749,9 +741,9 @@ struct MdocTests {
             ])
             let issuerAuth = try COSE.makeSign1(
                 protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
-                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(pki.leafDER)]))],
                 payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
-                sign: { try leafKey.signature(for: $0).rawRepresentation })
+                sign: { try pki.leafKey.signature(for: $0).rawRepresentation })
             var issuerSignedEntries: [(CBORValue, CBORValue)] = [(.text("issuerAuth"), issuerAuth)]
             if let nameSpaces { issuerSignedEntries.insert((.text("nameSpaces"), nameSpaces), at: 0) }
             return Base64URL.encode(CBOREncoder.encode(.map(issuerSignedEntries)))
@@ -760,19 +752,22 @@ struct MdocTests {
         let validDigest = Data(repeating: 0xAB, count: 32)
         let validDigests: CBORValue = .map([(.text("org.iso.18013.5.1"), .map([(.unsigned(0), .bytes(validDigest))]))])
 
-        let cases = [
-            try build(valueDigests: .map([]), nameSpaces: nil),
-            try build(valueDigests: .map([(.text("org.iso.18013.5.1"), .map([]))]), nameSpaces: nil),
-            try build(valueDigests: validDigests, nameSpaces: .map([])),
-            try build(valueDigests: validDigests, nameSpaces: .map([(.text("org.iso.18013.5.1"), .array([]))])),
+        let cases: [(String, String)] = [
+            (try build(valueDigests: .map([]), nameSpaces: nil), "valueDigests"),
+            (try build(valueDigests: .map([(.text("org.iso.18013.5.1"), .map([]))]), nameSpaces: nil), "valueDigests"),
+            (try build(valueDigests: validDigests, nameSpaces: .map([])), "nameSpaces"),
+            (try build(valueDigests: validDigests, nameSpaces: .map([(.text("org.iso.18013.5.1"), .array([]))])), "nameSpaces"),
         ]
-        for encoded in cases {
-            await #expect(throws: WalletError.self) {
+        for (encoded, expectedFragment) in cases {
+            do {
                 _ = try await MdocVerifier.verify(
                     encoded, issuer: URL(string: "https://issuer.example.com")!,
                     expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
-                    trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                    trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
                     requiresX509IssuerTrust: true, now: Self.now)
+                Issue.record("Expected empty \(expectedFragment) to be rejected")
+            } catch let WalletError.invalidCredential(msg) {
+                #expect(msg.contains(expectedFragment))
             }
         }
     }
@@ -1002,11 +997,7 @@ struct MdocTests {
     }
 
     @Test func mdocRejectsValidUntilExceedingDocumentSignerExpiry() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let farFuture = Self.now.addingTimeInterval(10 * 365 * 24 * 3600)
@@ -1015,16 +1006,19 @@ struct MdocTests {
             namespace: "org.iso.18013.5.1",
             elements: [("family_name", .text("Yamada"))],
             deviceJWK: deviceJWK,
-            issuerKey: leafKey,
-            certChainDER: [leafDER, caDER],
+            issuerKey: pki.leafKey,
+            certChainDER: [pki.leafDER],
             validFrom: Self.now.addingTimeInterval(-60),
             validUntil: farFuture)
-        await #expect(throws: WalletError.self) {
+        do {
             _ = try await MdocVerifier.verify(
                 encoded, issuer: URL(string: "https://issuer.example.com")!,
                 expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
-                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
                 requiresX509IssuerTrust: true, now: Self.now)
+            Issue.record("Expected validUntil exceeding DS cert expiry to be rejected")
+        } catch let WalletError.invalidCredential(msg) {
+            #expect(msg.contains("not trusted"))
         }
     }
 
@@ -1169,11 +1163,15 @@ struct MdocTests {
         #expect(rows3[0].label == "Exact NFD Match")
         #expect(rows3[0].value == "Value")
 
-        // 4. Binary portrait claim uses readable placeholder rather than raw base64 data URL text
+        // 4. Binary portrait and signature_usual_mark claims use readable placeholders
         let formattedPortrait = MdocVerifier.formatClaimValue(
             elementID: "portrait",
             value: .bytes(Data(repeating: 0xFF, count: 600_000)))
         #expect(formattedPortrait == String(localized: "Image unavailable"))
+        let formattedSig = MdocVerifier.formatClaimValue(
+            elementID: "signature_usual_mark",
+            value: .bytes(Data(repeating: 0xAA, count: 4096)))
+        #expect(formattedSig == String(localized: "Signature image"))
 
         // 5. MdocVerifier.verify, CredentialDisplayMetadata.resolve, and MdocPresentation.select
         // all preserve both NFC and NFD elements in the same namespace end-to-end.
@@ -1217,6 +1215,7 @@ struct MdocTests {
         #expect(dualSelection.disclosures.count == 2)
         #expect(dualSelection.sharedClaims.count == 2)
         #expect(Set(dualSelection.sharedClaims.map(\.id)).count == 2)
+        #expect(dualSelection.sharedClaims[0].label != dualSelection.sharedClaims[1].label)
         #expect(dualSelection.sharedClaims[0].willBeRetained == true)
         #expect(dualSelection.sharedClaims[1].willBeRetained == false)
     }

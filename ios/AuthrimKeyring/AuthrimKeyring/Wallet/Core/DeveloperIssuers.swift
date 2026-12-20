@@ -212,6 +212,22 @@ nonisolated final class DeveloperIssuerRegistry: Sendable {
             }.map(\.rootDER)
         }
     }
+
+    /// Unique roots added in Developer settings for any issuer (origin-only or path-bearing) on `host`.
+    /// Used by general OpenID4VP + HAIP presentation verification (e.g. OIDF Conformance Suite).
+    func roots(forVerifierHost host: String) -> [Data] {
+        let name = host.lowercased()
+        return entries.withLock { list in
+            var seen = Set<Data>()
+            var result: [Data] = []
+            for entry in list where entry.issuerURL?.host?.lowercased() == name {
+                if seen.insert(entry.rootDER).inserted {
+                    result.append(entry.rootDER)
+                }
+            }
+            return result
+        }
+    }
 }
 
 /// Trust anchors for non-Authrim credential types issued by an issuer the user explicitly added in

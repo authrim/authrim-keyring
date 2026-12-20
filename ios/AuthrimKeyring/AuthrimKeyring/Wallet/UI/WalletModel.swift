@@ -28,6 +28,8 @@ final class WalletModel {
     let presentation: any PresentationService
     /// Answers the admin console's HAIP sign-in; nil when this build has no Authrim roots configured.
     let login: HAIPLoginClient?
+    /// Answers general OpenID4VP 1.0 + HAIP 1.0 (`x509_hash` + `direct_post.jwt`) presentation requests.
+    let haipPresentation: HAIPPresentationClient?
     let store: any CredentialStore
     /// Reads issuers' status lists; nil (previews, tests) means credentials are never checked.
     let statusChecker: CredentialStatusChecker?
@@ -67,6 +69,7 @@ final class WalletModel {
         issuance: any CredentialIssuanceService, store: any CredentialStore,
         presentation: any PresentationService = OpenID4VPClient(),
         login: HAIPLoginClient? = nil,
+        haipPresentation: HAIPPresentationClient? = nil,
         trustedIssuers: [TrustedIssuer] = TrustedIssuer.all,
         developerIssuers: DeveloperIssuerRegistry? = nil,
         builtInIssuers: [URL] = [],
@@ -76,6 +79,7 @@ final class WalletModel {
         self.issuance = issuance
         self.presentation = presentation
         self.login = login
+        self.haipPresentation = haipPresentation
         self.store = store
         self.trustedIssuers = trustedIssuers
         self.developerIssuers = developerIssuers

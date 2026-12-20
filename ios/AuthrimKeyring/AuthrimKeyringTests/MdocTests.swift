@@ -970,6 +970,24 @@ struct MdocTests {
             requiresX509IssuerTrust: true, now: Self.now)
         #expect(verified.claims["structured"] == "1: alpha, -2: 42")
     }
+
+    @Test func cborMapEqualityAndDuplicateKeyDetectionAreOrderIndependent() throws {
+        let mapA: CBORValue = .map([(.int(1), .text("a")), (.int(2), .text("b"))])
+        let mapB: CBORValue = .map([(.int(2), .text("b")), (.int(1), .text("a"))])
+        #expect(mapA == mapB)
+        #expect(mapA.hashValue == mapB.hashValue)
+
+        // Outer map with two map-valued keys that have identical entries in different order:
+        // { {1: "a", 2: "b"}: 10, {2: "b", 1: "a"}: 20 } -> must be rejected as duplicate key!
+        var raw = Data([0xa2]) // map(2)
+        raw.append(Data([0xa2, 0x01, 0x61, 0x61, 0x02, 0x61, 0x62])) // {1: "a", 2: "b"}
+        raw.append(0x0a) // 10
+        raw.append(Data([0xa2, 0x02, 0x61, 0x62, 0x01, 0x61, 0x61])) // {2: "b", 1: "a"}
+        raw.append(0x14) // 20
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(raw)
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

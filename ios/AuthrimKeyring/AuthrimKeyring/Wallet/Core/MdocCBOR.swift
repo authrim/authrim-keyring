@@ -38,10 +38,16 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case .map(let m):
             hasher.combine(5)
             hasher.combine(m.count)
+            // Order-independent hash so CBOR maps with identical key-value pairs in different order
+            // hash identically (required for duplicate map-valued key detection).
+            var combined: Int = 0
             for (k, v) in m {
-                hasher.combine(k)
-                hasher.combine(v)
+                var entryHasher = Hasher()
+                entryHasher.combine(k)
+                entryHasher.combine(v)
+                combined ^= entryHasher.finalize()
             }
+            hasher.combine(combined)
         case .tag(let t, let b): hasher.combine(6); hasher.combine(t); hasher.combine(b)
         case .bool(let b): hasher.combine(7); hasher.combine(b)
         case .null: hasher.combine(8)
@@ -66,7 +72,14 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case (.array(let a), .array(let b)): return a == b
         case (.map(let a), .map(let b)):
             guard a.count == b.count else { return false }
-            return zip(a, b).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+            var remaining = b
+            for (ka, va) in a {
+                guard let idx = remaining.firstIndex(where: { $0.0 == ka && $0.1 == va }) else {
+                    return false
+                }
+                remaining.remove(at: idx)
+            }
+            return true
         case (.tag(let t1, let v1), .tag(let t2, let v2)): return t1 == t2 && v1 == v2
         case (.bool(let a), .bool(let b)): return a == b
         case (.null, .null): return true

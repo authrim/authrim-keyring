@@ -148,12 +148,17 @@ nonisolated enum MdocVerifier {
             // consistently namespace-qualified everywhere (matching MdocPresentation.select).
             var verifiedItems: [(nsName: String, elementID: String, elementValue: CBORValue)] = []
             var elementNamespaceCounts: [String: Int] = [:]
+            var totalItemCount = 0
             for (nsKey, itemsValue) in namespaces {
                 guard let nsName = nsKey.textValue,
                       let items = itemsValue.arrayValue,
                       !items.isEmpty
                 else {
                     throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
+                }
+                totalItemCount += items.count
+                guard totalItemCount <= SDJWTVerifier.maxDisplayedClaims else {
+                    throw WalletError.invalidCredential("The mdoc credential contains too many claims.")
                 }
                 guard let nsDigests = valueDigests[nsName] else {
                     throw WalletError.invalidCredential("Missing MSO valueDigests for namespace \(nsName).")

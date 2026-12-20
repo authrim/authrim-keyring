@@ -627,7 +627,8 @@ nonisolated enum HAIPPresentationRequestValidator {
                     guard seenClaimIDs.insert(claimID).inserted else { throw invalid }
                 }
                 var allowedValues: [String]?
-                if let values = item["values"] as? [Any], !values.isEmpty {
+                if let rawValues = item["values"] {
+                    guard let values = rawValues as? [Any], !values.isEmpty else { throw invalid }
                     let encoded = values.compactMap(SDJWTSelectiveDisclosure.canonicalScalarJSON)
                     guard encoded.count == values.count else { throw invalid }
                     allowedValues = encoded

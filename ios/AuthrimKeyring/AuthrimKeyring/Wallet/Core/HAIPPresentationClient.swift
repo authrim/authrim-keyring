@@ -491,7 +491,8 @@ nonisolated enum HAIPPresentationRequestValidator {
         if format == MdocVerifier.formatIdentifier {
             guard let mdocFormat = vpFormats[MdocVerifier.formatIdentifier] as? [String: Any] else { return false }
             func supportsES256(_ raw: Any?) -> Bool {
-                guard let list = raw as? [Any], !list.isEmpty else { return true }
+                guard let raw else { return true }
+                guard let list = raw as? [Any], !list.isEmpty else { return false }
                 return list.contains { item in
                     if let n = item as? NSNumber,
                        CFGetTypeID(n) != CFBooleanGetTypeID(),

@@ -86,7 +86,7 @@ extension WalletModel {
         let new = issued.filter(\.isIdentityCredential)
         let issuedIDs = Set(issued.map(\.id))
         let candidates = before.filter { old in
-            !issuedIDs.contains(old.id) && !old.isExpired && !old.isBlockedByIssuer
+            old.isIdentityCredential && !issuedIDs.contains(old.id) && !old.isExpired && !old.isBlockedByIssuer
                 && new.contains { $0.issuer == old.issuer && $0.vct == old.vct && old.issuedAt <= $0.issuedAt }
         }
         guard !candidates.isEmpty else { return }

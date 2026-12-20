@@ -9,13 +9,12 @@ extension StoredCredential {
     }
 
     /// Decodes `picture` and/or `portrait` claims (`data:image/<jpeg|png|webp>;base64,...`) in a
-    /// single credential parse, keyed by the exact claim name that supplied each valid image.
+    /// single credential parse, keyed by the exact claim name (including namespace-qualified mdoc
+    /// names such as `org.iso.18013.5.1.portrait`) that supplied each valid image.
     var pictureImagesByClaimName: [String: UIImage] {
         var result: [String: UIImage] = [:]
-        let candidates = fullImageClaimStrings()
-        for name in ["picture", "portrait"] {
-            if let dataURL = candidates[name],
-               let image = Self.decodeImageDataURL(dataURL) {
+        for (name, dataURL) in fullImageClaimStrings() {
+            if let image = Self.decodeImageDataURL(dataURL) {
                 result[name] = image
             }
         }
@@ -32,8 +31,7 @@ extension StoredCredential {
     /// a claim that actually supplied a valid image in `resolved`.
     func pictureImage(forRowID id: String, label: String, in resolved: [String: UIImage]) -> UIImage? {
         guard !resolved.isEmpty else { return nil }
-        for name in ["picture", "portrait"] {
-            guard let image = resolved[name] else { continue }
+        for (name, image) in resolved {
             let encoded = Base64URL.encode(Data(name.utf8))
             if id == "raw:" + name || id == "n" + encoded || id == "raw:" + encoded {
                 return image

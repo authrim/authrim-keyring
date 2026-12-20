@@ -116,6 +116,9 @@ nonisolated enum StatusListTokenVerifier {
         guard cose.protectedHeaders[COSE.headerAlg]?.intValue == Int64(COSE.algES256) else {
             throw invalid("the CWT status list is not signed with ES256")
         }
+        guard cose.protectedHeaders[16]?.textValue == "application/statuslist+cwt" else {
+            throw invalid("the CWT status list has the wrong type")
+        }
         guard !cose.x5chain.isEmpty else {
             throw invalid("the CWT status list has no x5chain")
         }
@@ -145,15 +148,32 @@ nonisolated enum StatusListTokenVerifier {
         guard issuedAt <= now.addingTimeInterval(clockSkew) else {
             throw invalid("CWT status list iat is in the future")
         }
+        if let rawNbf = claims[5] {
+            guard let nbfSec = rawNbf.intValue else {
+                throw invalid("CWT status list nbf is malformed")
+            }
+            let notBefore = Date(timeIntervalSince1970: TimeInterval(nbfSec))
+            guard notBefore <= now.addingTimeInterval(clockSkew) else {
+                throw invalid("CWT status list is not yet valid")
+            }
+        }
         let expiresAt: Date
-        if let expSec = claims[4]?.intValue {
+        if let rawExp = claims[4] {
+            guard let expSec = rawExp.intValue else {
+                throw invalid("CWT status list exp is malformed")
+            }
             expiresAt = Date(timeIntervalSince1970: TimeInterval(expSec))
-            guard expiresAt > now else { throw invalid("CWT status list has expired") }
         } else {
             expiresAt = issuedAt.addingTimeInterval(maxTTL)
         }
+        guard expiresAt > now else {
+            throw invalid("CWT status list has expired")
+        }
         let rawTTL: TimeInterval
-        if let ttlSec = claims[65534]?.intValue {
+        if let rawTtlValue = claims[65534] {
+            guard let ttlSec = rawTtlValue.intValue, ttlSec > 0 else {
+                throw invalid("CWT status list ttl is malformed")
+            }
             rawTTL = TimeInterval(ttlSec)
         } else {
             rawTTL = defaultTTL

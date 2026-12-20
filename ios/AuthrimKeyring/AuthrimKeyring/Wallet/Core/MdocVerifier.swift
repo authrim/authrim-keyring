@@ -240,21 +240,22 @@ nonisolated enum MdocVerifier {
               let namespaces = issuerSigned["nameSpaces"]?.mapEntries
         else { return [:] }
         var found: [String: String] = [:]
-        for (_, itemsValue) in namespaces {
-            guard let items = itemsValue.arrayValue else { continue }
+        for (nsKey, itemsValue) in namespaces {
+            guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else { continue }
             for taggedItem in items {
                 guard case .tag(24, let box) = taggedItem,
                       let itemBytes = box.value.bytesValue,
                       let item = try? CBORDecoder.decode(itemBytes),
                       let elementID = item["elementIdentifier"]?.textValue,
                       (elementID == "portrait" || elementID == "picture"),
-                      found[elementID] == nil,
                       let elementValue = item["elementValue"]
                 else { continue }
+                let key = found[elementID] == nil ? elementID : "\(nsName).\(elementID)"
+                guard found[key] == nil else { continue }
                 if case .bytes(let data) = elementValue {
-                    found[elementID] = "data:image/jpeg;base64," + data.base64EncodedString()
+                    found[key] = "data:image/jpeg;base64," + data.base64EncodedString()
                 } else if let text = elementValue.textValue {
-                    found[elementID] = text
+                    found[key] = text
                 }
             }
         }

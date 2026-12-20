@@ -132,7 +132,7 @@ nonisolated enum MdocVerifier {
                     }
                     guard let item = try? CBORDecoder.decode(itemBytes),
                           let digestID = item["digestID"]?.uint64Value,
-                          let random = item["random"]?.bytesValue, !random.isEmpty,
+                          let random = item["random"]?.bytesValue, random.count >= 16,
                           let elementID = item["elementIdentifier"]?.textValue,
                           let elementValue = item["elementValue"]
                     else {
@@ -151,6 +151,9 @@ nonisolated enum MdocVerifier {
                     }
                     if let formatted = formatClaimValue(elementID: elementID, value: elementValue) {
                         let key = displayClaims[elementID] == nil ? elementID : "\(nsName).\(elementID)"
+                        guard displayClaims[key] == nil else {
+                            throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
+                        }
                         guard IssuerMetadata.sanitize(key) == key else {
                             throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
                         }

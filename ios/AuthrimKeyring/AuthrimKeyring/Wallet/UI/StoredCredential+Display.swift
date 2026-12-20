@@ -24,7 +24,8 @@ extension StoredCredential {
     /// Primary decoded `picture` or `portrait` image for card display.
     var pictureImage: UIImage? {
         let images = pictureImagesByClaimName
-        return images["picture"] ?? images["portrait"]
+        if let direct = images["picture"] ?? images["portrait"] { return direct }
+        return images.keys.sorted().first.flatMap { images[$0] }
     }
 
     /// Returns the decoded image for a specific claim row only when that claim's stable ID matches

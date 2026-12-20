@@ -650,7 +650,9 @@ nonisolated enum HAIPPresentationRequestValidator {
 
         var claimSets: [[String]]?
         if let rawClaimSets = raw["claim_sets"] {
-            guard let sets = rawClaimSets as? [[String]], !sets.isEmpty else { throw invalid }
+            guard let claims, !claims.isEmpty,
+                  let sets = rawClaimSets as? [[String]], !sets.isEmpty
+            else { throw invalid }
             claimSets = sets
         }
 

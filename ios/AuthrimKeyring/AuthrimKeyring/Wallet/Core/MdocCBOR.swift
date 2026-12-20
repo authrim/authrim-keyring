@@ -3,7 +3,7 @@ import Foundation
 
 /// Deterministic RFC 8949 CBOR value representation for ISO/IEC 18013-5 `mso_mdoc`
 /// and RFC 9052 `COSE_Sign1` / `COSE_Key`.
-nonisolated enum CBORValue: Sendable, Equatable {
+nonisolated enum CBORValue: Sendable, Equatable, Hashable {
     case unsigned(UInt64)
     case negative(Int64) // actual value (< 0), e.g. -7 for COSE ES256
     case bytes(Data)
@@ -15,7 +15,7 @@ nonisolated enum CBORValue: Sendable, Equatable {
     case null
     case double(Double)
 
-    nonisolated final class Box: Sendable, Equatable {
+    nonisolated final class Box: Sendable, Equatable, Hashable {
         let value: CBORValue
         /// Exact received bytes of a CBOR tag item when decoded from wire bytes,
         /// preserved verbatim for ISO 18013-5 digest verification and DeviceResponse emission.
@@ -25,6 +25,28 @@ nonisolated enum CBORValue: Sendable, Equatable {
             self.rawEncodedTagBytes = rawEncodedTagBytes
         }
         static func == (lhs: Box, rhs: Box) -> Bool { lhs.value == rhs.value }
+        func hash(into hasher: inout Hasher) { hasher.combine(value) }
+    }
+
+    func hash(into hasher: inout Hasher) {
+        switch self {
+        case .unsigned(let u): hasher.combine(0); hasher.combine(u)
+        case .negative(let n): hasher.combine(1); hasher.combine(n)
+        case .bytes(let d): hasher.combine(2); hasher.combine(d)
+        case .text(let s): hasher.combine(3); hasher.combine(s)
+        case .array(let a): hasher.combine(4); hasher.combine(a)
+        case .map(let m):
+            hasher.combine(5)
+            hasher.combine(m.count)
+            for (k, v) in m {
+                hasher.combine(k)
+                hasher.combine(v)
+            }
+        case .tag(let t, let b): hasher.combine(6); hasher.combine(t); hasher.combine(b)
+        case .bool(let b): hasher.combine(7); hasher.combine(b)
+        case .null: hasher.combine(8)
+        case .double(let d): hasher.combine(9); hasher.combine(d.bitPattern)
+        }
     }
 
     static func tagged(_ number: UInt64, _ value: CBORValue) -> CBORValue {
@@ -302,41 +324,55 @@ nonisolated struct CBORDecoder {
             guard let string = String(data: data, encoding: .utf8) else { throw CBORError.invalidUTF8 }
             return .text(string)
         case 4:
+            let maxCollectionEntries = 4_096
             var items: [CBORValue] = []
             if info == 31 {
                 while true {
                     guard offset < bytes.count else { throw CBORError.unexpectedEndOfData }
                     if bytes[offset] == 0xff { offset += 1; break }
+                    guard items.count < maxCollectionEntries else {
+                        throw CBORError.invalidStructure("CBOR array too large")
+                    }
                     items.append(try readValue(depth: depth + 1))
                 }
             } else {
                 let count = try readArg(info)
-                guard count <= 100_000 else { throw CBORError.invalidStructure("CBOR array too large") }
+                guard count <= UInt64(maxCollectionEntries) else {
+                    throw CBORError.invalidStructure("CBOR array too large")
+                }
                 items.reserveCapacity(Int(count))
                 for _ in 0..<Int(count) { items.append(try readValue(depth: depth + 1)) }
             }
             return .array(items)
         case 5:
+            let maxCollectionEntries = 4_096
             var entries: [(CBORValue, CBORValue)] = []
+            var seenKeys = Set<CBORValue>()
             if info == 31 {
                 while true {
                     guard offset < bytes.count else { throw CBORError.unexpectedEndOfData }
                     if bytes[offset] == 0xff { offset += 1; break }
+                    guard entries.count < maxCollectionEntries else {
+                        throw CBORError.invalidStructure("CBOR map too large")
+                    }
                     let k = try readValue(depth: depth + 1)
                     let v = try readValue(depth: depth + 1)
-                    if entries.contains(where: { $0.0 == k }) {
+                    guard seenKeys.insert(k).inserted else {
                         throw CBORError.invalidStructure("Duplicate CBOR map key")
                     }
                     entries.append((k, v))
                 }
             } else {
                 let count = try readArg(info)
-                guard count <= 100_000 else { throw CBORError.invalidStructure("CBOR map too large") }
+                guard count <= UInt64(maxCollectionEntries) else {
+                    throw CBORError.invalidStructure("CBOR map too large")
+                }
                 entries.reserveCapacity(Int(count))
+                seenKeys.reserveCapacity(Int(count))
                 for _ in 0..<Int(count) {
                     let k = try readValue(depth: depth + 1)
                     let v = try readValue(depth: depth + 1)
-                    if entries.contains(where: { $0.0 == k }) {
+                    guard seenKeys.insert(k).inserted else {
                         throw CBORError.invalidStructure("Duplicate CBOR map key")
                     }
                     entries.append((k, v))
@@ -404,6 +440,22 @@ nonisolated enum COSE {
         let protectedHeaders: CBORValue = protectedBytes.isEmpty
             ? .map([])
             : try CBORDecoder.decode(protectedBytes)
+        // RFC 9052 §3.1: `crit` (label 2) MUST only appear in protected headers and every
+        // listed header label MUST be understood by this implementation.
+        if elements[1][2] != nil {
+            throw CBORError.invalidStructure("COSE crit header is forbidden in unprotected headers")
+        }
+        if let critValue = protectedHeaders[2] {
+            guard let critItems = critValue.arrayValue, !critItems.isEmpty else {
+                throw CBORError.invalidStructure("Malformed COSE crit header")
+            }
+            let supportedCritLabels: Set<Int64> = [Int64(headerAlg), 16, Int64(headerX5Chain)]
+            for item in critItems {
+                guard let label = item.intValue, supportedCritLabels.contains(label) else {
+                    throw CBORError.invalidStructure("Unsupported critical COSE header")
+                }
+            }
+        }
         let payload: Data?
         switch elements[2] {
         case .bytes(let data): payload = data

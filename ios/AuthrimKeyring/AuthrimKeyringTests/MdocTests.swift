@@ -564,6 +564,90 @@ struct MdocTests {
         #expect(ref.index == 42)
         #expect(ref.uri.absoluteString == "https://issuer.example.com/status/1")
     }
+
+    @Test func coseRejectsUnsupportedCriticalHeader() throws {
+        let key = P256.Signing.PrivateKey()
+        let sign1 = try COSE.makeSign1(
+            protectedHeaders: [
+                (.int(COSE.headerAlg), .int(COSE.algES256)),
+                (.int(2), .array([.int(999)])), // crit listing unknown label 999
+            ],
+            unprotectedHeaders: [],
+            payload: Data("hello".utf8),
+            sign: { try key.signature(for: $0).rawRepresentation })
+        #expect(throws: CBORError.self) {
+            _ = try COSE.parseSign1(sign1)
+        }
+    }
+
+    @Test func mdocEnforcesMinimum16ByteRandomBoundary() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let ns = "org.iso.18013.5.1"
+
+        func buildWithRandomLength(_ len: Int) throws -> String {
+            let itemMap: CBORValue = .map([
+                (.text("digestID"), .unsigned(0)),
+                (.text("random"), .bytes(Data(repeating: 0x55, count: len))),
+                (.text("elementIdentifier"), .text("family_name")),
+                (.text("elementValue"), .text("Yamada")),
+            ])
+            let taggedItem = CBORValue.tagged(24, .bytes(CBOREncoder.encode(itemMap)))
+            let digest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
+            let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+            let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+            let coseKey: CBORValue = .map([
+                (.int(1), .int(2)), (.int(-1), .int(1)),
+                (.int(-2), .bytes(xBytes)), (.int(-3), .bytes(yBytes)),
+            ])
+            let fmt = ISO8601DateFormatter()
+            fmt.formatOptions = [.withInternetDateTime]
+            let mso: CBORValue = .map([
+                (.text("version"), .text("1.0")),
+                (.text("digestAlgorithm"), .text("SHA-256")),
+                (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(0), .bytes(digest))]))])),
+                (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+                (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+                (.text("validityInfo"), .map([
+                    (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                    (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                    (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+                ])),
+            ])
+            let issuerAuth = try COSE.makeSign1(
+                protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+                payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+                sign: { try leafKey.signature(for: $0).rawRepresentation })
+            return Base64URL.encode(CBOREncoder.encode(.map([
+                (.text("nameSpaces"), .map([(.text(ns), .array([taggedItem]))])),
+                (.text("issuerAuth"), issuerAuth),
+            ])))
+        }
+
+        // 15 bytes -> rejected
+        let tooShort = try buildWithRandomLength(15)
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                tooShort, issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true, now: Self.now)
+        }
+        // 16 bytes -> accepted
+        let exactMin = try buildWithRandomLength(16)
+        let verified = try await MdocVerifier.verify(
+            exactMin, issuer: URL(string: "https://issuer.example.com")!,
+            expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
+            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            requiresX509IssuerTrust: true, now: Self.now)
+        #expect(verified.claims["family_name"] == "Yamada")
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

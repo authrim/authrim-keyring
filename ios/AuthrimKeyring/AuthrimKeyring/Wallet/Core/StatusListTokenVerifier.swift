@@ -166,8 +166,8 @@ nonisolated enum StatusListTokenVerifier {
         } else {
             expiresAt = issuedAt.addingTimeInterval(maxTTL)
         }
-        guard expiresAt > now else {
-            throw invalid("CWT status list has expired")
+        guard expiresAt > issuedAt, expiresAt > now else {
+            throw invalid("CWT status list has expired or has an invalid validity window")
         }
         let rawTTL: TimeInterval
         if let rawTtlValue = claims[65534] {

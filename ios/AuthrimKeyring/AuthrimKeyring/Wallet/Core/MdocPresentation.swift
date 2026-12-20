@@ -46,8 +46,10 @@ nonisolated enum MdocPresentation {
             available[nsName] = list
         }
 
-        // OID4VP 1.0 §6.4.1: when `claims` is absent, disclose no selectively disclosable claims.
+        // OID4VP 1.0 §6.4.1: when `claims` is absent, disclose no selectively disclosable claims,
+        // unless `claim_sets` was supplied (which requires matching claim IDs and cannot be satisfied).
         guard let claims, !claims.isEmpty else {
+            if let claimSets, !claimSets.isEmpty { return nil }
             return SDJWTDisclosureSelection(disclosures: [], sharedClaimLabels: [])
         }
 
@@ -77,10 +79,12 @@ nonisolated enum MdocPresentation {
                     else { return nil }
                 }
                 let token = "\(nsName)\0\(elementID)"
-                let label = (elementNamespaceCounts[elementID] ?? 1) > 1
+                let candidateLabel = (elementNamespaceCounts[elementID] ?? 1) > 1
                     ? "\(nsName).\(elementID)"
                     : elementID
+                let label = labels.contains(candidateLabel) ? "\(nsName).\(elementID)" : candidateLabel
                 if seen.insert(token).inserted {
+                    guard !labels.contains(label) else { return nil }
                     tokens.append(token)
                     labels.append(label)
                 }

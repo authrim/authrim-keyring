@@ -417,20 +417,14 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 throw WalletError.invalidCredential(String(localized: "The renewed credential is for another administrator, so it was not saved."))
             }
             let isMdoc = configuration.format == MdocVerifier.formatIdentifier
-            let cardName: String
-            let cardDisplay: CredentialDisplay?
-            if isMdoc {
-                cardName = configuration.name
-                cardDisplay = nil
-            } else {
-                let card = try await CredentialDisplayMetadata.resolve(
-                    issuerSource: configuration.displaySource, sdJwt: sdJwt, vct: configuration.vct,
-                    issuerLogo: issuer.issuerLogo, issuerClaimSources: configuration.claimDisplaySources,
-                    issuer: issuer.issuer, registry: typeMetadataRegistry,
-                    http: http, languages: languages(), verified: verified)
-                cardName = card.name ?? configuration.name
-                cardDisplay = card.display
-            }
+            let card = try await CredentialDisplayMetadata.resolve(
+                issuerSource: configuration.displaySource, sdJwt: sdJwt, vct: configuration.vct,
+                issuerLogo: issuer.issuerLogo, issuerClaimSources: configuration.claimDisplaySources,
+                issuer: issuer.issuer, registry: typeMetadataRegistry,
+                http: http, languages: languages(), verified: verified,
+                skipTypeMetadata: isMdoc)
+            let cardName = card.name ?? configuration.name
+            let cardDisplay = card.display
             var credential = StoredCredential(
                 id: UUID(), issuer: issuer.issuer, issuerDisplayName: issuer.displayName,
                 credentialConfigurationId: configuration.id, vct: configuration.vct,

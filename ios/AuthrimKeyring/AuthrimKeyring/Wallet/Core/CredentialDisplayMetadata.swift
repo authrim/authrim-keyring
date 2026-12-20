@@ -88,11 +88,14 @@ nonisolated enum CredentialDisplayMetadata {
         issuerLogo: CredentialDisplaySource.ImageReference? = nil,
         issuerClaimSources: [CredentialClaimDisplaySource] = [],
         issuer: URL? = nil, registry: TypeMetadataRegistry = .eudiTest,
-        http: WalletHTTP, languages: [String], verified: VerifiedCredential? = nil
+        http: WalletHTTP, languages: [String], verified: VerifiedCredential? = nil,
+        skipTypeMetadata: Bool = false
     ) async throws -> (name: String?, display: CredentialDisplay?) {
-        let type = try await typeMetadataSource(
-            sdJwt: sdJwt, vct: vct, verified: verified, issuer: issuer, registry: registry,
-            http: http, languages: languages)
+        let type: TypeDisplay? = skipTypeMetadata
+            ? nil
+            : try await typeMetadataSource(
+                sdJwt: sdJwt, vct: vct, verified: verified, issuer: issuer, registry: registry,
+                http: http, languages: languages)
         let chosen = type?.source ?? issuerSource
         let claims = verified.map {
             displayedClaims($0, issuerSources: issuerClaimSources,

@@ -192,11 +192,10 @@ nonisolated enum CBOREncoder {
             writeHead(major: 4, value: UInt64(items.count), into: &out)
             for item in items { encode(item, into: &out) }
         case .map(let entries):
-            // Deterministic CBOR (RFC 8949 §4.2.1): sort keys by byte-wise encoded order.
+            // Deterministic CBOR (RFC 8949 §4.2.1): sort keys by byte-wise lexicographic order.
             let encoded = entries.map { (encode($0.0), encode($0.1)) }
                 .sorted { lhs, rhs in
-                    if lhs.0.count != rhs.0.count { return lhs.0.count < rhs.0.count }
-                    return lhs.0.lexicographicallyPrecedes(rhs.0)
+                    lhs.0.lexicographicallyPrecedes(rhs.0)
                 }
             writeHead(major: 5, value: UInt64(encoded.count), into: &out)
             for (k, v) in encoded {
@@ -567,14 +566,14 @@ nonisolated enum COSE {
         ])
     }
 
-    /// Converts an EC2 P-256 `COSE_Key` map (`1: 2, -1: 1, -2: x, -3: y`) to `PublicJWK`.
+    /// Converts an EC2 P-256 `COSE_Key` map (`1: 2, -1: 1, -2: x, -3: y | bool`) to `PublicJWK`.
+    /// Supports both uncompressed 32-byte Y coordinates and RFC 9053 §7.1.1 compressed Boolean Y parity.
     /// Rejects keys whose optional `alg` (3) or `key_ops` (4) parameters are incompatible with
     /// ES256 signature verification.
     static func publicJWK(from coseKey: CBORValue) -> PublicJWK? {
         guard coseKey[1]?.intValue == 2,
               coseKey[-1]?.intValue == 1,
-              let x = coseKey[-2]?.bytesValue, x.count == 32,
-              let y = coseKey[-3]?.bytesValue, y.count == 32
+              let x = coseKey[-2]?.bytesValue, x.count == 32
         else { return nil }
         if let alg = coseKey[3] {
             guard alg.intValue == Int64(COSE.algES256) else { return nil }
@@ -585,6 +584,18 @@ nonisolated enum COSE {
                   ops.contains(where: { $0.intValue == 2 })
             else { return nil }
         }
-        return PublicJWK(x: x, y: y)
+        if let y = coseKey[-3]?.bytesValue, y.count == 32 {
+            return PublicJWK(x: x, y: y)
+        }
+        if case .bool(let yParity) = coseKey[-3] {
+            var compressed = Data(capacity: 33)
+            compressed.append(yParity ? 0x03 : 0x02)
+            compressed.append(x)
+            guard let key = try? P256.Signing.PublicKey(compressedRepresentation: compressed) else {
+                return nil
+            }
+            return PublicJWK(x963: key.x963Representation)
+        }
+        return nil
     }
 }

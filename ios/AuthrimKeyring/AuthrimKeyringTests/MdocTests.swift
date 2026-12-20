@@ -1056,6 +1056,31 @@ struct MdocTests {
             _ = try CBORDecoder.decode(Data([0xf7]))
         }
     }
+
+    @Test func cosePublicJWKSupportsCompressedEC2HolderKey() throws {
+        let holderKey = P256.Signing.PrivateKey()
+        let expectedJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let compressed = holderKey.publicKey.compressedRepresentation
+        #expect(compressed.count == 33)
+        let yParity = compressed[0] == 0x03
+        let xBytes = Data(compressed.dropFirst())
+        let compressedCOSEKey: CBORValue = .map([
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bool(yParity)),
+        ])
+        let decodedJWK = try #require(COSE.publicJWK(from: compressedCOSEKey))
+        #expect(decodedJWK.x == expectedJWK.x)
+        #expect(decodedJWK.y == expectedJWK.y)
+    }
+
+    @Test func cborMapEncoderUsesCoreDeterministicLexicographicOrder() {
+        // RFC 8949 §4.2.1: key 24 encodes as [0x18, 0x18], key -1 encodes as [0x20].
+        // Core deterministic order sorts 0x18 0x18 BEFORE 0x20 despite being 2 bytes vs 1 byte.
+        let encoded = CBOREncoder.encode(.map([(.int(-1), .int(2)), (.int(24), .int(1))]))
+        #expect(encoded == Data([0xa2, 0x18, 0x18, 0x01, 0x20, 0x02]))
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

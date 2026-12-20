@@ -39,9 +39,9 @@ nonisolated enum IdentityCredential {
     static func superseded(
         by new: StoredCredential, in credentials: [StoredCredential], excluding batch: Set<UUID> = []
     ) -> [StoredCredential] {
-        guard new.vct == vct else { return [] }
+        guard !new.isMdoc, new.vct == vct else { return [] }
         return credentials.filter {
-            $0.id != new.id && !batch.contains($0.id) && $0.issuer == new.issuer && $0.vct == vct
+            !$0.isMdoc && $0.id != new.id && !batch.contains($0.id) && $0.issuer == new.issuer && $0.vct == vct
                 && $0.issuedAt <= new.issuedAt && isSamePerson($0, new)
         }
     }
@@ -103,11 +103,11 @@ nonisolated enum IdentityCredential {
 }
 
 extension StoredCredential {
-    var isIdentityCredential: Bool { vct == IdentityCredential.vct }
+    var isIdentityCredential: Bool { !isMdoc && vct == IdentityCredential.vct }
 
     /// Whether the issuing service shows the confirmation code for the person to compare. Only the
     /// Authrim admin console does, for the administrator credential.
-    var issuerShowsConfirmationCode: Bool { vct == AuthrimCATrustSource.adminVCT }
+    var issuerShowsConfirmationCode: Bool { !isMdoc && vct == AuthrimCATrustSource.adminVCT }
 
     /// The text to show for one claim row. The identity credential's `birthdate` is written as a date,
     /// and a structured value (an object or a list) of any credential as readable lines.

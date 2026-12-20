@@ -88,15 +88,19 @@ nonisolated enum CredentialDisplayMetadata {
         issuerLogo: CredentialDisplaySource.ImageReference? = nil,
         issuerClaimSources: [CredentialClaimDisplaySource] = [],
         issuer: URL? = nil, registry: TypeMetadataRegistry = .eudiTest,
-        http: WalletHTTP, languages: [String], verified: VerifiedCredential? = nil
+        http: WalletHTTP, languages: [String], verified: VerifiedCredential? = nil,
+        skipTypeMetadata: Bool = false
     ) async throws -> (name: String?, display: CredentialDisplay?) {
-        let type = try await typeMetadataSource(
-            sdJwt: sdJwt, vct: vct, verified: verified, issuer: issuer, registry: registry,
-            http: http, languages: languages)
+        let type: TypeDisplay? = skipTypeMetadata
+            ? nil
+            : try await typeMetadataSource(
+                sdJwt: sdJwt, vct: vct, verified: verified, issuer: issuer, registry: registry,
+                http: http, languages: languages)
         let chosen = type?.source ?? issuerSource
         let claims = verified.map {
             displayedClaims($0, issuerSources: issuerClaimSources,
-                            typeClaims: type?.claims ?? [], languages: languages)
+                            typeClaims: type?.claims ?? [], languages: languages,
+                            isMdoc: skipTypeMetadata)
         } ?? []
         guard chosen != nil || issuerLogo != nil || !claims.isEmpty else { return (nil, nil) }
         async let primaryLogo = image(chosen?.logo, maxBytes: logoLimit, http: http)
@@ -199,7 +203,8 @@ nonisolated enum CredentialDisplayMetadata {
 
     private static func displayedClaims(
         _ credential: VerifiedCredential, issuerSources: [CredentialClaimDisplaySource],
-        typeClaims: [SDJWTVCTypeMetadata.Claim], languages: [String]
+        typeClaims: [SDJWTVCTypeMetadata.Claim], languages: [String],
+        isMdoc: Bool = false
     ) -> [CredentialDisplayClaim] {
         guard let payload = (try? JSONSerialization.jsonObject(with: credential.resolvedPayload)) as? [String: Any]
         else { return [] }
@@ -212,9 +217,50 @@ nonisolated enum CredentialDisplayMetadata {
         var rows: [CredentialDisplayClaim] = []
         var usedPaths = Set<[SDJWTVCTypeMetadata.PathPart]>()
         var namedTopLevel = Set<String>()
+        var fallbackMdocDisplayKeys: [MdocClaimKey: String] = [:]
+        if isMdoc, credential.mdocClaimDisplayKeys == nil {
+            var counts: [Data: Int] = [:]
+            var entries: [(ns: String, elem: String)] = []
+            for (nsName, nsRaw) in payload {
+                guard let nsDict = nsRaw as? [String: Any] else { continue }
+                for elemID in nsDict.keys {
+                    counts[Data(elemID.utf8), default: 0] += 1
+                    entries.append((ns: nsName, elem: elemID))
+                }
+            }
+            for entry in entries {
+                let displayKey = (counts[Data(entry.elem.utf8)] ?? 1) > 1
+                    ? "\(entry.ns).\(entry.elem)"
+                    : entry.elem
+                fallbackMdocDisplayKeys[MdocClaimKey(namespace: entry.ns, element: entry.elem)] = displayKey
+            }
+        }
+        let mdocDisplayKeys = credential.mdocClaimDisplayKeys ?? fallbackMdocDisplayKeys
+        var usedMdocKeys = Set<MdocClaimKey>()
         for source in typeSources + issuerSources {
-            guard rows.count < SDJWTVerifier.maxDisplayedClaims,
-                  case .some(.name(let root)) = source.path.first,
+            guard rows.count < SDJWTVerifier.maxDisplayedClaims else { break }
+            if isMdoc {
+                guard source.path.count == 2,
+                      case .name(let ns) = source.path[0],
+                      case .name(let elem) = source.path[1]
+                else { continue }
+                let mdocKey = MdocClaimKey(namespace: ns, element: elem)
+                guard !usedMdocKeys.contains(mdocKey),
+                      let displayKey = mdocDisplayKeys[mdocKey],
+                      !namedTopLevel.contains(displayKey),
+                      let displayValue = credential.claims[displayKey]
+                else { continue }
+                usedMdocKeys.insert(mdocKey)
+                namedTopLevel.insert(displayKey)
+                rows.append(CredentialDisplayClaim(
+                    id: "n" + Base64URL.encode(Data(displayKey.utf8)),
+                    label: source.label,
+                    value: displayValue,
+                    description: source.description,
+                    direction: source.direction))
+                continue
+            }
+            guard case .some(.name(let root)) = source.path.first,
                   credential.claims[root] != nil else { continue }
             guard !usedPaths.contains(source.path) else { continue }
             let probe = SDJWTVCTypeMetadata.Claim(
@@ -232,8 +278,9 @@ nonisolated enum CredentialDisplayMetadata {
         }
         for (name, value) in credential.claims.sorted(by: { $0.key < $1.key })
             where rows.count < SDJWTVerifier.maxDisplayedClaims && !namedTopLevel.contains(name) {
+            let label = credential.mdocClaimDisplayLabels?[name] ?? name
             rows.append(CredentialDisplayClaim(
-                id: "raw:" + Base64URL.encode(Data(name.utf8)), label: name, value: value,
+                id: "raw:" + Base64URL.encode(Data(name.utf8)), label: label, value: value,
                 description: nil, direction: .auto))
         }
         return rows

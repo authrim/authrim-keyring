@@ -146,7 +146,7 @@ nonisolated enum PresentationRequestValidator {
 
         // The credentials this issuer gave this device, for the requested type.
         let matching = credentials
-            .filter { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && vctValues.contains($0.vct) && adminVCTs.contains($0.vct) }
+            .filter { !$0.isMdoc && $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && vctValues.contains($0.vct) && adminVCTs.contains($0.vct) }
             .filter { $0.expiresAt.map { $0 > now } ?? true }
         // A credential its issuer revoked or suspended is not offered; an unknown status is.
         let candidates = preferred(matching.filter { !$0.isBlockedByIssuer }, for: purpose)

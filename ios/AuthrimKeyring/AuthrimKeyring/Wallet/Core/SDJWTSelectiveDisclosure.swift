@@ -43,18 +43,60 @@ nonisolated struct DCQLClaimQuery: Sendable {
     let path: [DCQLClaimPathComponent]
     /// Raw JSON-encoded allowed values (optional `values` filter in OpenID4VP 1.0 §6.3).
     let allowedValuesJSON: [String]?
+    /// ISO/IEC 18013-5 / OpenID4VP 1.0 `intent_to_retain` flag for `mso_mdoc` claim queries.
+    let intentToRetain: Bool?
+
+    init(
+        id: String?,
+        path: [DCQLClaimPathComponent],
+        allowedValuesJSON: [String]?,
+        intentToRetain: Bool? = nil
+    ) {
+        self.id = id
+        self.path = path
+        self.allowedValuesJSON = allowedValuesJSON
+        self.intentToRetain = intentToRetain
+    }
 
     var displayPath: String {
         path.map(\.displayLabel).joined(separator: ".")
     }
 }
 
-/// Result of matching a DCQL query's claim requirements against a stored SD-JWT VC.
+/// A single claim row presented in the consent UI, identified by a byte-exact collision-free ID.
+nonisolated struct DisclosedClaimRow: Identifiable, Sendable, Equatable {
+    let id: String
+    let label: String
+    let willBeRetained: Bool
+}
+
+/// Result of matching a DCQL query's claim requirements against a stored SD-JWT VC or mdoc.
 nonisolated struct SDJWTDisclosureSelection: Sendable {
     /// The exact raw disclosure strings to include (in original credential order, deduplicated).
     let disclosures: [String]
     /// Human-readable labels of the claims that will be shared with the verifier.
     let sharedClaimLabels: [String]
+    /// Subset of `sharedClaimLabels` for which the verifier declared `intent_to_retain: true`.
+    let retainedClaimLabels: Set<String>
+    /// Byte-exact claim rows for consent UI rendering with per-claim retention flags.
+    let sharedClaims: [DisclosedClaimRow]
+
+    init(
+        disclosures: [String],
+        sharedClaimLabels: [String],
+        retainedClaimLabels: Set<String> = [],
+        sharedClaims: [DisclosedClaimRow]? = nil
+    ) {
+        self.disclosures = disclosures
+        self.sharedClaimLabels = sharedClaimLabels
+        self.retainedClaimLabels = retainedClaimLabels
+        self.sharedClaims = sharedClaims ?? sharedClaimLabels.enumerated().map { idx, label in
+            DisclosedClaimRow(
+                id: "\(idx):" + Base64URL.encode(Data(label.utf8)),
+                label: label,
+                willBeRetained: retainedClaimLabels.contains(label))
+        }
+    }
 }
 
 /// Evaluates OpenID4VP 1.0 DCQL claim paths against an SD-JWT VC and selects the minimal set of

@@ -55,6 +55,19 @@ nonisolated final class WalletPublicProxy: @unchecked Sendable {
         }
     }
 
+    /// Tears down the listening socket only if it is still the port that failed, so concurrent
+    /// requests never cancel a replacement listener started by another caller.
+    func resetListener(ifPort failedPort: NWEndpoint.Port) {
+        queue.sync {
+            guard !self.stopped, self.listeningPort == failedPort else { return }
+            self.startTimer?.cancel()
+            self.startTimer = nil
+            self.listener?.cancel()
+            self.listener = nil
+            self.listeningPort = nil
+        }
+    }
+
     func stop() {
         queue.async {
             self.stopped = true
@@ -134,6 +147,14 @@ nonisolated final class WalletPublicProxy: @unchecked Sendable {
             let pending = waiters
             waiters.removeAll()
             for waiter in pending { waiter.resume(returning: port) }
+        case .waiting:
+            if listeningPort != nil {
+                startTimer?.cancel()
+                startTimer = nil
+                listener?.cancel()
+                listener = nil
+                listeningPort = nil
+            }
         case .failed:
             startTimer?.cancel()
             startTimer = nil

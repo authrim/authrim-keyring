@@ -18,6 +18,16 @@ nonisolated struct ParsedSDJWT: Sendable {
     }
 }
 
+nonisolated struct MdocClaimKey: Hashable, Sendable {
+    let namespaceUTF8: Data
+    let elementUTF8: Data
+
+    init(namespace: String, element: String) {
+        self.namespaceUTF8 = Data(namespace.utf8)
+        self.elementUTF8 = Data(element.utf8)
+    }
+}
+
 nonisolated struct VerifiedCredential: Sendable {
     let issuedAt: Date?
     let expiresAt: Date
@@ -28,6 +38,10 @@ nonisolated struct VerifiedCredential: Sendable {
     let resolvedPayload: Data
     let selectivelyDisclosedPaths: Set<[SDJWTClaimPathComponent]>
     let hasUndisclosedClaims: Bool
+    /// Exact UTF-8 `(namespace, elementIdentifier)` -> storage key in `claims` for `mso_mdoc`.
+    var mdocClaimDisplayKeys: [MdocClaimKey: String]? = nil
+    /// Human-readable label for each mdoc storage key (separates display label from collision-safe key).
+    var mdocClaimDisplayLabels: [String: String]? = nil
 }
 
 nonisolated enum SDJWTClaimPathComponent: Hashable, Sendable {

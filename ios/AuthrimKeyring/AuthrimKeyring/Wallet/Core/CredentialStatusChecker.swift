@@ -37,7 +37,9 @@ nonisolated final class CredentialStatusChecker: Sendable {
         for credential in credentials {
             do {
                 let reference = try StatusReference.of(credential)
-                let key = ListKey(uri: reference.uri, issuer: credential.issuer, vct: credential.vct)
+                let key = ListKey(
+                    uri: reference.uri, issuer: credential.issuer, vct: credential.vct,
+                    isMdoc: credential.isMdoc)
                 pending[key, default: []].append((credential, reference))
             } catch let reason as CredentialStatusUnknownReason {
                 outcomes[credential.id] = .unknown(reason)
@@ -74,19 +76,42 @@ nonisolated final class CredentialStatusChecker: Sendable {
     }
 
     private func load(_ key: ListKey) async -> Result<VerifiedStatusList, CredentialStatusUnknownReason> {
-        let token: String
+        let rawData: Data
         do {
+            let accept = key.isMdoc
+                ? "application/statuslist+cwt, application/statuslist+jwt"
+                : "application/statuslist+jwt"
             let response = try await http.send(
-                key.uri, headers: ["Accept": "application/statuslist+jwt"], maxBytes: Self.maxListBytes,
+                key.uri, headers: ["Accept": accept], maxBytes: Self.maxListBytes,
                 origin: key.issuer, idempotentRead: true)
-            guard response.status == 200, let text = String(data: response.data, encoding: .utf8) else {
+            guard response.status == 200 else {
                 return .failure(.fetchFailed("HTTP \(response.status) from the status list"))
             }
-            token = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawData = response.data
         } catch {
             return .failure(.fetchFailed("the status list could not be fetched"))
         }
         do {
+            if key.isMdoc {
+                guard let trust, trust.supportsMdoc(issuer: key.issuer, docType: key.vct) else {
+                    return .failure(.invalidList("no mdoc certificate trust policy is configured"))
+                }
+                let trimmed = String(data: rawData, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let trimmed, trimmed.split(separator: ".").count == 3 {
+                    return .success(try await StatusListTokenVerifier.verify(
+                        token: trimmed, uri: key.uri, issuer: key.issuer, vct: key.vct,
+                        trust: trust, http: http, now: now(),
+                        requireCertificateTrust: true, allowOptionalIssAndExp: true))
+                }
+                return .success(try await StatusListTokenVerifier.verifyCWT(
+                    data: rawData, uri: key.uri, issuer: key.issuer, vct: key.vct,
+                    trust: trust, now: now()))
+            }
+            guard let text = String(data: rawData, encoding: .utf8) else {
+                return .failure(.fetchFailed("status list response is not UTF-8"))
+            }
+            let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return .success(try await StatusListTokenVerifier.verify(
                 token: token, uri: key.uri, issuer: key.issuer, vct: key.vct, trust: trust, http: http, now: now()))
         } catch let reason as CredentialStatusUnknownReason {
@@ -102,6 +127,14 @@ nonisolated struct ListKey: Hashable, Sendable {
     let uri: URL
     let issuer: URL
     let vct: String
+    let isMdoc: Bool
+
+    init(uri: URL, issuer: URL, vct: String, isMdoc: Bool = false) {
+        self.uri = uri
+        self.issuer = issuer
+        self.vct = vct
+        self.isMdoc = isMdoc
+    }
 }
 
 /// The verified lists in memory, and the fetches under way, so concurrent refreshes share one request.

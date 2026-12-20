@@ -10,6 +10,7 @@ struct CredentialCardView: View {
     @Environment(\.isPageSwiping) private var isPageSwiping
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var loadedPictures: [String: UIImage]? = nil
 
     private let cornerRadius: CGFloat = 18
 
@@ -55,7 +56,8 @@ struct CredentialCardView: View {
                             .background(.white)
                             .clipShape(.rect(cornerRadius: 6))
                             .accessibilityHidden(true)
-                    } else if let picture = credential.pictureImage {
+                    } else if let picture = credential.primaryPictureImage(
+                        in: loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]) {
                         Image(uiImage: picture)
                             .resizable()
                             .scaledToFill()
@@ -81,6 +83,13 @@ struct CredentialCardView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .task(id: credential.pictureCacheKeyString) {
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .foregroundStyle(foreground)
         .clipShape(.rect(cornerRadius: cornerRadius))
         .background {

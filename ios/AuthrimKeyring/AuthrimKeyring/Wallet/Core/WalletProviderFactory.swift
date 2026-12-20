@@ -85,12 +85,25 @@ nonisolated struct CompositeKeyAttestation: KeyAttestationProvider, KeyAttestati
 nonisolated struct CompositeIssuerTrust: IssuerCertificateTrustSource {
     let sources: [any IssuerCertificateTrustSource]
     func supports(issuer: URL, vct: String) -> Bool { sources.contains { $0.supports(issuer: issuer, vct: vct) } }
+    func supportsMdoc(issuer: URL, docType: String) -> Bool { sources.contains { $0.supportsMdoc(issuer: issuer, docType: docType) } }
     func prepare(issuer: URL, vct: String) async throws {
         try await first(issuer, vct)?.prepare(issuer: issuer, vct: vct)
+    }
+    func prepareMdoc(issuer: URL, docType: String) async throws {
+        guard let source = sources.first(where: { $0.supportsMdoc(issuer: issuer, docType: docType) }) else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        try await source.prepareMdoc(issuer: issuer, docType: docType)
     }
     func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data] {
         guard let source = first(issuer, vct) else { throw WalletError.unsupportedIssuerCertificateTrust }
         return try await source.trustedRoots(for: chainDER, issuer: issuer, vct: vct)
+    }
+    func trustedRootsForMdoc(for chainDER: [Data], issuer: URL, docType: String) async throws -> [Data] {
+        guard let source = sources.first(where: { $0.supportsMdoc(issuer: issuer, docType: docType) }) else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        return try await source.trustedRootsForMdoc(for: chainDER, issuer: issuer, docType: docType)
     }
     private func first(_ issuer: URL, _ vct: String) -> (any IssuerCertificateTrustSource)? {
         sources.first { $0.supports(issuer: issuer, vct: vct) }

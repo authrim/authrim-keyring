@@ -6,14 +6,21 @@ struct CredentialDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let credential: StoredCredential
     @State private var isConfirmingRemoval = false
+    @State private var loadedPictures: [String: UIImage]? = nil
 
     var body: some View {
         // The stored copy, so a confirmation made here shows at once.
         let credential = wallet.credentials.first { $0.id == self.credential.id } ?? self.credential
+        let pictures = loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
+        let isLoadingPictures = loadedPictures == nil && credential.cachedPictureImagesByClaimName == nil
         Form {
             // The card itself first, to show to someone in person.
             Section {
-                CredentialFaceView(credential: credential, trust: wallet.trust(for: credential.issuer))
+                CredentialFaceView(
+                    credential: credential,
+                    trust: wallet.trust(for: credential.issuer),
+                    resolvedPictures: pictures,
+                    isLoadingPictures: isLoadingPictures)
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
@@ -48,8 +55,9 @@ struct CredentialDetailView: View {
                 }
                 if let rows = credential.credentialDisplay?.claimDisplays, !rows.isEmpty {
                     ForEach(rows) { claim in
-                        if let picture = credential.pictureImage,
-                           credential.isPictureClaim(id: claim.id, label: claim.label, value: claim.value) {
+                        if let picture = credential.pictureImage(
+                            forRowID: claim.id, label: claim.label, in: pictures,
+                            isMetadataDisplayRow: true) {
                             LabeledContent(claim.direction.isolate(claim.label)) {
                                 Image(uiImage: picture)
                                     .resizable()
@@ -57,6 +65,19 @@ struct CredentialDetailView: View {
                                     .frame(width: 72, height: 90)
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
+                            }
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) ||
+                            (isLoadingPictures && credential.isPotentialImageRow(
+                                rowID: claim.id, isMetadataDisplayRow: true)) {
+                            LabeledContent(claim.direction.isolate(claim.label)) {
+                                if isLoadingPictures {
+                                    ProgressView()
+                                        .frame(width: 72, height: 90)
+                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                                } else {
+                                    Text("Image unavailable")
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         } else {
                             VStack(alignment: .leading, spacing: 3) {
@@ -73,8 +94,9 @@ struct CredentialDetailView: View {
                     }
                 } else {
                     ForEach(credential.sortedClaims, id: \.name) { claim in
-                        if let picture = credential.pictureImage,
-                           credential.isPictureClaim(id: "raw:" + claim.name, label: claim.name, value: claim.value) {
+                        if let picture = credential.pictureImage(
+                            forRowID: "raw:" + claim.name, label: claim.name, in: pictures,
+                            isMetadataDisplayRow: false) {
                             LabeledContent(claim.name) {
                                 Image(uiImage: picture)
                                     .resizable()
@@ -82,6 +104,19 @@ struct CredentialDetailView: View {
                                     .frame(width: 72, height: 90)
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
+                            }
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) ||
+                            (isLoadingPictures && credential.isPotentialImageRow(
+                                rowID: "raw:" + claim.name, isMetadataDisplayRow: false)) {
+                            LabeledContent(claim.name) {
+                                if isLoadingPictures {
+                                    ProgressView()
+                                        .frame(width: 72, height: 90)
+                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                                } else {
+                                    Text("Image unavailable")
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         } else {
                             LabeledContent(claim.name, value: credential.displayValue(claimID: "raw:" + claim.name, value: claim.value))
@@ -108,8 +143,8 @@ struct CredentialDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            // An identity credential is not tied to an admin console, so there is nothing to compare.
-            if !credential.isIdentityCredential {
+            // Identity credentials and mdocs are not tied to an admin console, so there is nothing to compare.
+            if !credential.isIdentityCredential && !credential.isMdoc {
                 Section {
                     ConfirmationCodeText(code: credential.confirmationCode, font: .system(.title, design: .monospaced, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -129,6 +164,13 @@ struct CredentialDetailView: View {
         }
         .navigationTitle(credential.credentialName)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: credential.pictureCacheKeyString) {
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .task { wallet.refreshStatuses(only: credential.id) }
         .confirmationDialog(
             "Remove “\(credential.credentialName)”?",

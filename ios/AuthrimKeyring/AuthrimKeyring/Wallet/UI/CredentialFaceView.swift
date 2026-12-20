@@ -4,8 +4,11 @@ import SwiftUI
 struct CredentialFaceView: View {
     let credential: StoredCredential
     let trust: IssuerTrust
+    var resolvedPictures: [String: UIImage]? = nil
+    var isLoadingPictures: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var loadedPictures: [String: UIImage]? = nil
 
     private let cornerRadius: CGFloat = 22
     private let appearance = CardAppearance(base: CardColor.presets[5])
@@ -53,6 +56,14 @@ struct CredentialFaceView: View {
             .foregroundStyle(.primary)
         }
         .frame(maxWidth: 480)
+        .task(id: credential.pictureCacheKeyString) {
+            guard resolvedPictures == nil else { return }
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(credential.credentialName), \(credential.issuer.walletHost), \(trustLabel)"))
     }
@@ -75,10 +86,15 @@ struct CredentialFaceView: View {
                 }
             }
             Spacer(minLength: 0)
+            let pictures = resolvedPictures ?? loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
+            let loadingPictures = isLoadingPictures
+                || (resolvedPictures == nil && loadedPictures == nil && credential.cachedPictureImagesByClaimName == nil)
+            let claims = otherClaims(excludingPictures: pictures, isLoadingPictures: loadingPictures)
+            let picture = credential.primaryPictureImage(in: pictures)
             HStack(alignment: .bottom, spacing: 14) {
-                if !otherClaims.isEmpty {
+                if !claims.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(otherClaims) { claim in
+                        ForEach(claims) { claim in
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(claim.direction.isolate(claim.label))
                                     .font(.caption)
@@ -90,7 +106,7 @@ struct CredentialFaceView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let picture = credential.pictureImage {
+                if let picture {
                     Image(uiImage: picture)
                         .resizable()
                         .scaledToFill()
@@ -115,6 +131,14 @@ struct CredentialFaceView: View {
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
         }
         .frame(maxWidth: 480)
+        .task(id: credential.pictureCacheKeyString) {
+            guard resolvedPictures == nil else { return }
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 
@@ -166,8 +190,13 @@ struct CredentialFaceView: View {
     }
 
     /// The claims below the name; the full list is further down the screen.
-    private var otherClaims: [CredentialDisplayClaim] {
-        let stored = credential.credentialDisplay?.claimDisplays ?? credential.sortedClaims.map {
+    private func otherClaims(
+        excludingPictures pictures: [String: UIImage],
+        isLoadingPictures: Bool
+    ) -> [CredentialDisplayClaim] {
+        let metadataDisplays = credential.credentialDisplay?.claimDisplays
+        let isMetadataDisplayRow = metadataDisplays != nil
+        let stored = metadataDisplays ?? credential.sortedClaims.map {
             CredentialDisplayClaim(id: "raw:" + $0.name, label: $0.name, value: $0.value,
                                    description: nil, direction: .auto)
         }
@@ -176,7 +205,14 @@ struct CredentialFaceView: View {
                 id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
                 description: $0.description, direction: $0.direction)
         }
-        rows.removeAll { credential.isPictureClaim(id: $0.id, label: $0.label, value: $0.value) }
+        rows.removeAll {
+            StoredCredential.isEncodedImageDataURL($0.value) ||
+            (isLoadingPictures && credential.isPotentialImageRow(
+                rowID: $0.id, isMetadataDisplayRow: isMetadataDisplayRow)) ||
+            credential.pictureImage(
+                forRowID: $0.id, label: $0.label, in: pictures,
+                isMetadataDisplayRow: isMetadataDisplayRow) != nil
+        }
         if credential.isIdentityCredential {
             // The name leads the card; its parts are not repeated below it.
             let nameIDs = ["given_name", "family_name"].map { Base64URL.encode(Data($0.utf8)) }

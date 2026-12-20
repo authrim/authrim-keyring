@@ -240,6 +240,10 @@ nonisolated struct DeveloperIssuerCertificateTrustSource: IssuerCertificateTrust
         developerIssuers.contains(issuer: issuer)
     }
 
+    func supportsMdoc(issuer: URL, docType: String) -> Bool {
+        developerIssuers.contains(issuer: issuer)
+    }
+
     func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data] {
         let roots = developerIssuers.roots(forIssuer: issuer)
         guard !roots.isEmpty else { throw WalletError.unsupportedIssuerCertificateTrust }

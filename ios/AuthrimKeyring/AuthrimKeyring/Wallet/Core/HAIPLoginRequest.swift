@@ -114,7 +114,7 @@ nonisolated enum HAIPLoginRequestValidator {
         let query = try dcql(payload["dcql_query"])
 
         let matching = credentials
-            .filter { $0.issuer.host?.lowercased() == verifierHost && $0.issuer.port == nil && query.vcts.contains($0.vct) && adminVCTs.contains($0.vct) }
+            .filter { !$0.isMdoc && $0.issuer.host?.lowercased() == verifierHost && $0.issuer.port == nil && query.vcts.contains($0.vct) && adminVCTs.contains($0.vct) }
             .filter { $0.expiresAt.map { $0 > now } ?? true }
             .filter { carriesPlainClaims($0, query.claimNames) }
             .filter { credential in

@@ -203,58 +203,70 @@ nonisolated final class WalletHTTP: Sendable {
         if let testResponse { return try await testResponse(request) }
 #endif
 
-        let session: URLSession
-        let ownsSession: Bool
-        if let injectedSession {
-            session = injectedSession
-            ownsSession = false
-        } else {
-            guard let publicProxy else { throw WalletError.network("The wallet network path is unavailable.") }
-            let port = try await publicProxy.begin(url)
-            let configuration = Self.configuration()
-            var proxy = ProxyConfiguration(
-                httpCONNECTProxy: .hostPort(host: .ipv4(.loopback), port: port))
-            proxy.allowFailover = false
-            configuration.proxyConfigurations = [proxy]
-            session = URLSession(configuration: configuration, delegate: NoRedirectDelegate(), delegateQueue: nil)
-            ownsSession = true
-        }
-        defer {
-            if ownsSession {
-                session.invalidateAndCancel()
-                publicProxy?.end(url)
+        for attempt in 0..<2 {
+            let session: URLSession
+            let ownsSession: Bool
+            var proxyPort: NWEndpoint.Port?
+            if let injectedSession {
+                session = injectedSession
+                ownsSession = false
+            } else {
+                guard let publicProxy else { throw WalletError.network("The wallet network path is unavailable.") }
+                let port = try await publicProxy.begin(url)
+                proxyPort = port
+                let configuration = Self.configuration()
+                var proxy = ProxyConfiguration(
+                    httpCONNECTProxy: .hostPort(host: .ipv4(.loopback), port: port))
+                proxy.allowFailover = false
+                configuration.proxyConfigurations = [proxy]
+                session = URLSession(configuration: configuration, delegate: NoRedirectDelegate(), delegateQueue: nil)
+                ownsSession = true
             }
-        }
+            defer {
+                if ownsSession {
+                    session.invalidateAndCancel()
+                    publicProxy?.end(url)
+                }
+            }
 
-        do {
-            let (bytes, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse else { throw WalletError.network("No HTTP response.") }
-            if (300..<400).contains(http.statusCode) {
-                throw WalletError.invalidIssuer("The server redirected a wallet request.")
+            do {
+                let (bytes, response) = try await session.bytes(for: request)
+                guard let http = response as? HTTPURLResponse else { throw WalletError.network("No HTTP response.") }
+                if (300..<400).contains(http.statusCode) {
+                    throw WalletError.invalidIssuer("The server redirected a wallet request.")
+                }
+                if response.expectedContentLength > Int64(maxBytes) { throw WalletError.outcomeUnknown("The response is too large.") }
+                var data = Data()
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count > maxBytes { throw WalletError.outcomeUnknown("The response is too large.") }
+                }
+                return WalletHTTPResponse(
+                    status: http.statusCode, data: data,
+                    dpopNonce: http.value(forHTTPHeaderField: "DPoP-Nonce"),
+                    wwwAuthenticate: http.value(forHTTPHeaderField: "WWW-Authenticate"),
+                    clientAttestationChallenge: http.value(forHTTPHeaderField: "OAuth-Client-Attestation-Challenge"))
+            } catch let error as WalletError {
+                throw error
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch let error as URLError {
+                // If iOS reclaimed the loopback proxy listener while backgrounded, URLSession fails
+                // immediately with .cannotConnectToHost before any bytes leave the device. Reset
+                // the listener and retry once.
+                if attempt == 0, ownsSession, let failedPort = proxyPort, error.code == .cannotConnectToHost {
+                    publicProxy?.resetListener(ifPort: failedPort)
+                    continue
+                }
+                // Only failures that certainly happened before the request left the device are plain
+                // network errors; anything later leaves the outcome unknown (the server may have acted).
+                if (idempotentRead && method == "GET") || Self.failedBeforeSending(error) {
+                    throw WalletError.network(error.localizedDescription)
+                }
+                throw WalletError.outcomeUnknown(error.localizedDescription)
             }
-            if response.expectedContentLength > Int64(maxBytes) { throw WalletError.outcomeUnknown("The response is too large.") }
-            var data = Data()
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count > maxBytes { throw WalletError.outcomeUnknown("The response is too large.") }
-            }
-            return WalletHTTPResponse(
-                status: http.statusCode, data: data,
-                dpopNonce: http.value(forHTTPHeaderField: "DPoP-Nonce"),
-                wwwAuthenticate: http.value(forHTTPHeaderField: "WWW-Authenticate"),
-                clientAttestationChallenge: http.value(forHTTPHeaderField: "OAuth-Client-Attestation-Challenge"))
-        } catch let error as WalletError {
-            throw error
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch let error as URLError {
-            // Only failures that certainly happened before the request left the device are plain
-            // network errors; anything later leaves the outcome unknown (the server may have acted).
-            if (idempotentRead && method == "GET") || Self.failedBeforeSending(error) {
-                throw WalletError.network(error.localizedDescription)
-            }
-            throw WalletError.outcomeUnknown(error.localizedDescription)
         }
+        throw WalletError.network("The wallet network path is unavailable.")
     }
 
     /// GET that must answer 200 with a JSON object.

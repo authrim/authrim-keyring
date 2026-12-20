@@ -1,6 +1,6 @@
 import Foundation
 
-/// A credential configuration the wallet can use: SD-JWT VC, ES256, `jwk` key binding.
+/// A credential configuration the wallet can use: SD-JWT VC (`dc+sd-jwt`) or ISO 18013-5 (`mso_mdoc`).
 nonisolated struct VerifiedConfiguration: Sendable, Equatable {
     let id: String
     let scope: String?
@@ -11,6 +11,7 @@ nonisolated struct VerifiedConfiguration: Sendable, Equatable {
     let claimDisplaySources: [CredentialClaimDisplaySource]
     let displaySource: CredentialDisplaySource?
     let keyAttestationRequirements: KeyAttestationRequirements?
+    var format: String = "dc+sd-jwt"
 }
 
 /// Issuer and authorization server metadata after the checks of OpenID4VCI 1.0 section 12 and RFC 8414.
@@ -315,26 +316,47 @@ nonisolated enum IssuerMetadata {
         }
     }
 
-    /// nil when the configuration is not dc+sd-jwt / ES256 / jwk binding.
+    /// nil when the configuration is neither supported dc+sd-jwt nor supported mso_mdoc.
     private static func configuration(
         id: String, raw: [String: Any], languages: [String],
         keyAttestationRequirements: KeyAttestationRequirements?
     ) -> VerifiedConfiguration? {
-        // vct is shown verbatim on the detail screen, so it must already be clean display text.
-        guard (raw["format"] as? String) == "dc+sd-jwt", let vct = raw["vct"] as? String,
-              sanitize(vct, maxLength: 512) == vct,
-              (raw["cryptographic_binding_methods_supported"] as? [String])?.contains("jwk") == true,
-              (raw["credential_signing_alg_values_supported"] as? [Any])?.contains(where: { ($0 as? String) == "ES256" }) == true,
-              let proofTypes = raw["proof_types_supported"] as? [String: Any],
+        guard let format = raw["format"] as? String else { return nil }
+        let typeIdentifier: String
+        if format == "dc+sd-jwt" {
+            // vct is shown verbatim on the detail screen, so it must already be clean display text.
+            guard let vct = raw["vct"] as? String,
+                  sanitize(vct, maxLength: 512) == vct,
+                  (raw["cryptographic_binding_methods_supported"] as? [String])?.contains("jwk") == true,
+                  (raw["credential_signing_alg_values_supported"] as? [Any])?.contains(where: { ($0 as? String) == "ES256" }) == true
+            else { return nil }
+            typeIdentifier = vct
+        } else if format == MdocVerifier.formatIdentifier {
+            guard let doctype = raw["doctype"] as? String,
+                  sanitize(doctype, maxLength: 512) == doctype,
+                  let bindingMethods = raw["cryptographic_binding_methods_supported"] as? [String],
+                  bindingMethods.contains("cose_key") || bindingMethods.contains("jwk"),
+                  let signingAlgs = raw["credential_signing_alg_values_supported"] as? [Any],
+                  signingAlgs.contains(where: { alg in
+                      if let s = alg as? String { return s == "ES256" }
+                      if let n = alg as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue == -7 }
+                      return false
+                  })
+            else { return nil }
+            typeIdentifier = doctype
+        } else {
+            return nil
+        }
+        guard let proofTypes = raw["proof_types_supported"] as? [String: Any],
               let jwtProof = proofTypes["jwt"] as? [String: Any],
               (jwtProof["proof_signing_alg_values_supported"] as? [String])?.contains("ES256") == true
         else { return nil }
 
         let credentialMetadata = raw["credential_metadata"] as? [String: Any]
         let displaySource = CredentialDisplayMetadata.issuerSource(
-            credentialMetadata?["display"], languages: languages)
-        let name = localizedName(credentialMetadata?["display"], languages: languages)
-            ?? sanitize(id) ?? String(vct.prefix(120))
+            credentialMetadata?["display"] ?? raw["display"], languages: languages)
+        let name = localizedName(credentialMetadata?["display"] ?? raw["display"], languages: languages)
+            ?? sanitize(id) ?? String(typeIdentifier.prefix(120))
         let claims = (credentialMetadata?["claims"] as? [[String: Any]]) ?? []
         let namedClaims = claims.prefix(64).compactMap { claim -> (String, CredentialTextDirection)? in
             if let shown = localizedName(claim["display"], languages: languages) {
@@ -347,12 +369,13 @@ nonisolated enum IssuerMetadata {
         }
         return VerifiedConfiguration(
             id: id, scope: (raw["scope"] as? String).flatMap(validScope),
-            vct: vct, name: name, claimNames: namedClaims.map(\.0),
+            vct: typeIdentifier, name: name, claimNames: namedClaims.map(\.0),
             claimNameDirections: namedClaims.map(\.1),
             claimDisplaySources: CredentialDisplayMetadata.claimSources(
                 credentialMetadata?["claims"], languages: languages),
             displaySource: displaySource,
-            keyAttestationRequirements: keyAttestationRequirements)
+            keyAttestationRequirements: keyAttestationRequirements,
+            format: format)
     }
 
     private static func validScope(_ value: String) -> String? {

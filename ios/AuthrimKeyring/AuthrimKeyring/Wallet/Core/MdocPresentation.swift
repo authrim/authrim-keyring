@@ -1,0 +1,215 @@
+import CryptoKit
+import Foundation
+
+/// Selective disclosure and ISO/IEC 18013-5 `DeviceResponse` builder for OpenID4VP 1.0 + HAIP 1.0
+/// (`direct_post.jwt` with `OpenID4VPHandover`).
+nonisolated enum MdocPresentation {
+    /// Selects matching `(namespace, elementIdentifier)` items from an `mso_mdoc` credential's
+    /// `IssuerSigned` CBOR according to a DCQL query's `claims` and `claim_sets`.
+    /// Returns an `SDJWTDisclosureSelection` where `disclosures` holds `"<namespace>\0<elementIdentifier>"`
+    /// tokens (consumed by `buildDeviceResponse`) and `disclosedClaims` holds human-readable claims for UI review.
+    static func select(
+        from base64url: String,
+        claims: [DCQLClaimQuery]?,
+        claimSets: [[String]]?
+    ) -> SDJWTDisclosureSelection? {
+        guard let raw = Base64URL.decode(base64url),
+              let issuerSigned = try? CBORDecoder.decode(raw)
+        else { return nil }
+        let namespaces: [(CBORValue, CBORValue)]
+        if let rawNamespaces = issuerSigned["nameSpaces"] {
+            guard let entries = rawNamespaces.mapEntries else { return nil }
+            namespaces = entries
+        } else {
+            namespaces = []
+        }
+
+        // Index available elements by (namespace, elementIdentifier)
+        var available: [String: [(id: String, value: CBORValue)]] = [:]
+        var allTokens: [String] = []
+        var allLabels: [String] = []
+
+        for (nsKey, itemsVal) in namespaces {
+            guard let nsName = nsKey.textValue, let items = itemsVal.arrayValue else { continue }
+            var list: [(String, CBORValue)] = []
+            for taggedItem in items {
+                guard case .tag(24, let box) = taggedItem,
+                      let itemBytes = box.value.bytesValue,
+                      let item = try? CBORDecoder.decode(itemBytes),
+                      let elementID = item["elementIdentifier"]?.textValue,
+                      let elementValue = item["elementValue"]
+                else { continue }
+                list.append((elementID, elementValue))
+                allTokens.append("\(nsName)\0\(elementID)")
+                allLabels.append(elementID)
+            }
+            available[nsName] = list
+        }
+
+        // OID4VP 1.0 §6.4.1: when `claims` is absent, disclose no selectively disclosable claims.
+        guard let claims, !claims.isEmpty else {
+            return SDJWTDisclosureSelection(disclosures: [], sharedClaimLabels: [])
+        }
+
+        // Count how many namespaces define each elementID so colliding names can be disambiguated.
+        var elementNamespaceCounts: [String: Int] = [:]
+        for (_, list) in available {
+            for entry in list {
+                elementNamespaceCounts[entry.id, default: 0] += 1
+            }
+        }
+
+        func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
+            var tokens: [String] = []
+            var seen = Set<String>()
+            var labels: [String] = []
+            for claim in subset {
+                guard claim.path.count == 2,
+                      case .key(let nsName) = claim.path[0],
+                      case .key(let elementID) = claim.path[1],
+                      let entry = available[nsName]?.first(where: { $0.id == elementID })
+                else { return nil }
+                if let allowed = claim.allowedValuesJSON {
+                    let jsonVal = MdocVerifier.jsonValue(from: entry.value)
+                    guard let canonical = SDJWTSelectiveDisclosure.canonicalScalarJSON(jsonVal),
+                          allowed.contains(canonical)
+                    else { return nil }
+                }
+                let token = "\(nsName)\0\(elementID)"
+                if seen.insert(token).inserted {
+                    tokens.append(token)
+                    let label = (elementNamespaceCounts[elementID] ?? 1) > 1
+                        ? "\(nsName).\(elementID)"
+                        : elementID
+                    labels.append(label)
+                }
+            }
+            return SDJWTDisclosureSelection(disclosures: tokens, sharedClaimLabels: labels)
+        }
+
+        if let claimSets, !claimSets.isEmpty {
+            var byID: [String: DCQLClaimQuery] = [:]
+            for q in claims {
+                guard let id = q.id else { continue }
+                guard byID[id] == nil else { return nil }
+                byID[id] = q
+            }
+            for setIDs in claimSets {
+                let subset = setIDs.compactMap { byID[$0] }
+                guard subset.count == setIDs.count else { continue }
+                if let result = evaluate(subset) { return result }
+            }
+            return nil
+        }
+
+        return evaluate(claims)
+    }
+
+    /// Computes RFC 7638 raw 32-byte SHA-256 JWK thumbprint for a P-256 EC public key.
+    static func jwkThumbprintBytes(of jwk: PublicJWK) -> Data {
+        let canonical = "{\"crv\":\"\(jwk.crv)\",\"kty\":\"\(jwk.kty)\",\"x\":\"\(jwk.x)\",\"y\":\"\(jwk.y)\"}"
+        return Data(SHA256.hash(data: Data(canonical.utf8)))
+    }
+
+    /// OpenID4VP 1.0 §B.2.6.1 SessionTranscript with `OpenID4VPHandover`:
+    /// `[null, null, ["OpenID4VPHandover", SHA256(CBOR([clientId, nonce, jwkThumbprintBytes, responseUri]))]]`
+    static func sessionTranscript(
+        clientID: String,
+        nonce: String,
+        encryptionKey: PublicJWK?,
+        responseURI: URL
+    ) -> CBORValue {
+        let thumbprintItem: CBORValue = encryptionKey.map { .bytes(jwkThumbprintBytes(of: $0)) } ?? .null
+        let handoverInfo = CBOREncoder.encode(.array([
+            .text(clientID),
+            .text(nonce),
+            thumbprintItem,
+            .text(responseURI.absoluteString),
+        ]))
+        let infoHash = Data(SHA256.hash(data: handoverInfo))
+        let handover: CBORValue = .array([.text("OpenID4VPHandover"), .bytes(infoHash)])
+        return .array([.null, .null, handover])
+    }
+
+    /// Builds a base64url-encoded ISO/IEC 18013-5 `DeviceResponse` containing only the selected
+    /// `IssuerSignedItem`s and a Secure Enclave ES256 `deviceSignature` bound to `OpenID4VPHandover`.
+    static func buildDeviceResponse(
+        credential: StoredCredential,
+        selectedTokens: [String],
+        clientID: String,
+        nonce: String,
+        encryptionKey: PublicJWK?,
+        responseURI: URL,
+        sign: (Data) throws -> Data
+    ) throws -> String {
+        guard let raw = Base64URL.decode(credential.sdJwt),
+              let issuerSigned = try? CBORDecoder.decode(raw),
+              let issuerAuth = issuerSigned["issuerAuth"]
+        else {
+            throw WalletError.invalidCredential("The stored mdoc credential could not be decoded.")
+        }
+
+        let selectedSet = Set(selectedTokens)
+        var filteredNamespaces: [(CBORValue, CBORValue)] = []
+        if let namespaces = issuerSigned["nameSpaces"]?.mapEntries {
+            for (nsKey, itemsVal) in namespaces {
+                guard let nsName = nsKey.textValue, let items = itemsVal.arrayValue else { continue }
+                let kept = items.filter { taggedItem in
+                    guard case .tag(24, let box) = taggedItem,
+                          let itemBytes = box.value.bytesValue,
+                          let item = try? CBORDecoder.decode(itemBytes),
+                          let elementID = item["elementIdentifier"]?.textValue
+                    else { return false }
+                    return selectedSet.contains("\(nsName)\0\(elementID)")
+                }
+                if !kept.isEmpty {
+                    filteredNamespaces.append((.text(nsName), .array(kept)))
+                }
+            }
+        }
+
+        let transcript = sessionTranscript(
+            clientID: clientID,
+            nonce: nonce,
+            encryptionKey: encryptionKey,
+            responseURI: responseURI)
+        let emptyDeviceNamespaces = CBORValue.tagged(24, .bytes(CBOREncoder.encode(.map([]))))
+        let deviceAuthStructure: CBORValue = .array([
+            .text("DeviceAuthentication"),
+            transcript,
+            .text(credential.vct),
+            emptyDeviceNamespaces,
+        ])
+        let deviceAuthBytes = CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(deviceAuthStructure))))
+
+        let deviceSignature = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            payload: nil,
+            detachedPayload: deviceAuthBytes,
+            sign: sign)
+
+        var issuerSignedMap: [(CBORValue, CBORValue)] = [
+            (.text("issuerAuth"), issuerAuth),
+        ]
+        if !filteredNamespaces.isEmpty {
+            issuerSignedMap.insert((.text("nameSpaces"), .map(filteredNamespaces)), at: 0)
+        }
+
+        let document: CBORValue = .map([
+            (.text("docType"), .text(credential.vct)),
+            (.text("issuerSigned"), .map(issuerSignedMap)),
+            (.text("deviceSigned"), .map([
+                (.text("nameSpaces"), emptyDeviceNamespaces),
+                (.text("deviceAuth"), .map([
+                    (.text("deviceSignature"), deviceSignature),
+                ])),
+            ])),
+        ])
+        let deviceResponse: CBORValue = .map([
+            (.text("version"), .text("1.0")),
+            (.text("documents"), .array([document])),
+            (.text("status"), .unsigned(0)),
+        ])
+        return Base64URL.encode(CBOREncoder.encode(deviceResponse))
+    }
+}

@@ -47,7 +47,7 @@ nonisolated final class HAIPLoginClient: Sendable {
         let link = try HAIPLoginLink(text)
         guard !roots.isEmpty else { throw WalletError.unsupportedIssuerCertificateTrust }
         guard let host = link.requestURI.host?.lowercased(),
-              credentials.contains(where: { $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && adminVCTs.contains($0.vct) })
+              credentials.contains(where: { !$0.isMdoc && $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && adminVCTs.contains($0.vct) })
         else { throw WalletError.untrustedVerifier("This server did not issue a credential on this device.") }
         let response = try await http.send(
             link.requestURI, headers: ["Accept": "application/oauth-authz-req+jwt"], origin: link.requestURI)

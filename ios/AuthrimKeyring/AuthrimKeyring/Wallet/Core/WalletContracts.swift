@@ -104,6 +104,10 @@ struct StoredCredential: Codable, Identifiable, Sendable, Hashable {
     /// The last status a verified issuer status list gave. Missing from credentials saved by older
     /// builds, and until a list has been read.
     var statusCheck: CredentialStatusRecord? = nil
+    /// Credential format (`"dc+sd-jwt"` when nil, or `"mso_mdoc"`).
+    var credentialFormat: String? = nil
+
+    var isMdoc: Bool { credentialFormat == MdocVerifier.formatIdentifier }
 }
 
 enum WalletError: Error, Equatable, Sendable {

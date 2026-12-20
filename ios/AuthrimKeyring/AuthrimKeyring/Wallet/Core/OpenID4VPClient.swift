@@ -36,7 +36,7 @@ nonisolated final class OpenID4VPClient: PresentationService {
         // Nothing is fetched from a host this device holds no admin credential from.
         guard let host = DIDWeb.host(of: did),
               credentials.contains(where: {
-                  $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && $0.vct == AuthrimCATrustSource.adminVCT
+                  !$0.isMdoc && $0.issuer.host?.lowercased() == host && $0.issuer.port == nil && $0.vct == AuthrimCATrustSource.adminVCT
               }),
               link.requestURI.host?.lowercased() == host, link.requestURI.port == nil
         else { throw WalletError.untrustedVerifier("This server did not issue a credential on this device.") }

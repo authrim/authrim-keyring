@@ -279,7 +279,22 @@ nonisolated final class HAIPPresentationClient: Sendable {
 
     @concurrent
     private func signPresentation(answer: HAIPPresentationAnswer, request: HAIPPresentationRequest) async throws -> String {
-        try Self.presentation(
+        if answer.credential.isMdoc {
+            return try MdocPresentation.buildDeviceResponse(
+                credential: answer.credential,
+                selectedTokens: answer.selection.disclosures,
+                clientID: request.clientID,
+                nonce: request.nonce,
+                encryptionKey: request.encryptionKey,
+                responseURI: request.responseURI,
+                sign: { message in
+                    try self.sign(
+                        answer.credential.keyTag,
+                        message,
+                        String(localized: "Share your credential with \(request.verifierHost)"))
+                })
+        }
+        return try Self.presentation(
             for: answer.credential,
             disclosures: answer.selection.disclosures,
             clientID: request.clientID,
@@ -408,7 +423,9 @@ nonisolated enum HAIPPresentationRequestValidator {
         }
 
         let (encKey, encKid, encAlg) = try selectEncryptionKey(payload["client_metadata"])
-        let answers = try evaluateDCQL(payload["dcql_query"], credentials: credentials, now: now)
+        let vpFormats = (payload["client_metadata"] as? [String: Any])?["vp_formats_supported"] as? [String: Any]
+        let answers = try evaluateDCQL(
+            payload["dcql_query"], credentials: credentials, vpFormats: vpFormats, now: now)
 
         return HAIPPresentationRequest(
             clientID: link.clientID,
@@ -431,16 +448,6 @@ nonisolated enum HAIPPresentationRequestValidator {
               !keys.isEmpty
         else {
             throw WalletError.invalidRequest("The request has no response encryption keys.")
-        }
-
-        if let vpFormats = metadata["vp_formats_supported"] as? [String: Any],
-           let sdJwtFormat = vpFormats["dc+sd-jwt"] as? [String: Any] {
-            if let sdAlgs = sdJwtFormat["sd-jwt_alg_values"] as? [String], !sdAlgs.contains("ES256") {
-                throw WalletError.invalidRequest("The verifier does not support ES256 SD-JWT credentials.")
-            }
-            if let kbAlgs = sdJwtFormat["kb-jwt_alg_values"] as? [String], !kbAlgs.contains("ES256") {
-                throw WalletError.invalidRequest("The verifier does not support ES256 key binding.")
-            }
         }
 
         let offered: [String]
@@ -469,6 +476,34 @@ nonisolated enum HAIPPresentationRequestValidator {
         throw WalletError.invalidRequest("The request has no usable P-256 ECDH-ES response encryption key.")
     }
 
+    private static func verifierSupportsFormat(_ format: String, in vpFormats: [String: Any]?) -> Bool {
+        guard let vpFormats else { return true }
+        if format == "dc+sd-jwt" {
+            guard let sdJwtFormat = vpFormats["dc+sd-jwt"] as? [String: Any] else { return true }
+            if let sdAlgs = sdJwtFormat["sd-jwt_alg_values"] as? [String], !sdAlgs.contains("ES256") {
+                return false
+            }
+            if let kbAlgs = sdJwtFormat["kb-jwt_alg_values"] as? [String], !kbAlgs.contains("ES256") {
+                return false
+            }
+            return true
+        }
+        if format == MdocVerifier.formatIdentifier {
+            guard let mdocFormat = vpFormats[MdocVerifier.formatIdentifier] as? [String: Any] else { return true }
+            func supportsES256(_ raw: Any?) -> Bool {
+                guard let list = raw as? [Any], !list.isEmpty else { return true }
+                return list.contains { item in
+                    if let n = item as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue == -7 }
+                    if let s = item as? String { return s == "ES256" }
+                    return false
+                }
+            }
+            return supportsES256(mdocFormat["issuerauth_alg_values"])
+                && supportsES256(mdocFormat["deviceauth_alg_values"])
+        }
+        return false
+    }
+
     // MARK: - DCQL Evaluation
 
     private struct CredentialQuery {
@@ -488,6 +523,7 @@ nonisolated enum HAIPPresentationRequestValidator {
     private static func evaluateDCQL(
         _ value: Any?,
         credentials: [StoredCredential],
+        vpFormats: [String: Any]?,
         now: Date
     ) throws -> [HAIPPresentationAnswer] {
         let invalid = WalletError.invalidRequest("The presentation request has an invalid DCQL query.")
@@ -505,9 +541,9 @@ nonisolated enum HAIPPresentationRequestValidator {
             parsedQueries.append(parsed)
         }
 
-        // Compute matches per credential query ID.
+        // Compute matches per credential query ID (filtering out queries whose format algorithms the verifier does not support).
         var answersByID: [String: HAIPPresentationAnswer] = [:]
-        for cq in parsedQueries {
+        for cq in parsedQueries where verifierSupportsFormat(cq.format, in: vpFormats) {
             if let answer = matchQuery(cq, against: credentials, now: now) {
                 answersByID[cq.id] = answer
             }
@@ -551,8 +587,23 @@ nonisolated enum HAIPPresentationRequestValidator {
         else { throw invalid }
 
         let vcts: [String]
-        if let meta = raw["meta"] as? [String: Any], let list = meta["vct_values"] as? [String], !list.isEmpty {
-            vcts = list
+        if let meta = raw["meta"] as? [String: Any] {
+            if format == MdocVerifier.formatIdentifier {
+                guard let doctype = meta["doctype_value"] as? String, !doctype.isEmpty else {
+                    throw invalid
+                }
+                vcts = [doctype]
+            } else if format == "dc+sd-jwt" {
+                if let list = meta["vct_values"] as? [String], !list.isEmpty {
+                    vcts = list
+                } else {
+                    vcts = []
+                }
+            } else {
+                vcts = []
+            }
+        } else if format == MdocVerifier.formatIdentifier {
+            throw invalid
         } else {
             vcts = []
         }
@@ -561,11 +612,15 @@ nonisolated enum HAIPPresentationRequestValidator {
         if let rawClaims = raw["claims"] {
             guard let list = rawClaims as? [[String: Any]] else { throw invalid }
             var parsed: [DCQLClaimQuery] = []
+            var seenClaimIDs = Set<String>()
             for item in list {
                 guard let rawPath = item["path"] as? [Any],
                       let path = DCQLClaimPathComponent.parse(rawPath)
                 else { throw invalid }
                 let claimID = item["id"] as? String
+                if let claimID {
+                    guard seenClaimIDs.insert(claimID).inserted else { throw invalid }
+                }
                 var allowedValues: [String]?
                 if let values = item["values"] as? [Any], !values.isEmpty {
                     let encoded = values.compactMap(SDJWTSelectiveDisclosure.canonicalScalarJSON)
@@ -603,21 +658,34 @@ nonisolated enum HAIPPresentationRequestValidator {
         against credentials: [StoredCredential],
         now: Date
     ) -> HAIPPresentationAnswer? {
-        guard query.format == "dc+sd-jwt", !query.vcts.isEmpty else { return nil }
+        let isMdocQuery = query.format == MdocVerifier.formatIdentifier
+        guard (query.format == "dc+sd-jwt" || isMdocQuery), !query.vcts.isEmpty else { return nil }
         var matched: [StoredCredential] = []
         var selections: [UUID: SDJWTDisclosureSelection] = [:]
 
         for credential in credentials {
+            guard credential.isMdoc == isMdocQuery else { continue }
             guard query.vcts.contains(credential.vct) else { continue }
             if let expiry = credential.expiresAt, expiry <= now { continue }
             guard !credential.isBlockedByIssuer else { continue }
-            if !query.authorityKeyIDs.isEmpty,
-               !HAIPLoginRequestValidator.carriesAuthority(credential, anyOf: query.authorityKeyIDs) {
-                continue
+            if !query.authorityKeyIDs.isEmpty {
+                if isMdocQuery {
+                    let chain = MdocVerifier.certificateChainDER(from: credential.sdJwt)
+                    let matchesAKI = chain.contains { certDER in
+                        guard let aki = CertificateKeyIdentifiers.authorityKeyIdentifier(of: certDER) else {
+                            return false
+                        }
+                        return query.authorityKeyIDs.contains(aki)
+                    }
+                    guard matchesAKI else { continue }
+                } else if !HAIPLoginRequestValidator.carriesAuthority(credential, anyOf: query.authorityKeyIDs) {
+                    continue
+                }
             }
-            guard let selection = SDJWTSelectiveDisclosure.select(
-                from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
-            else { continue }
+            let selection: SDJWTDisclosureSelection? = isMdocQuery
+                ? MdocPresentation.select(from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
+                : SDJWTSelectiveDisclosure.select(from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
+            guard let selection else { continue }
             matched.append(credential)
             selections[credential.id] = selection
         }

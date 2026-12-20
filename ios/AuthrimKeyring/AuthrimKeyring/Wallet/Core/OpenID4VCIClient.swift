@@ -88,8 +88,12 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true
                 ? configuration.id : nil
         })
-        if isHAIPOffer {
-            guard x509ConfigurationIDs.count == verified.configurations.count else {
+        let hasMdocConfiguration = verified.configurations.contains { $0.format == MdocVerifier.formatIdentifier }
+        if isHAIPOffer || hasMdocConfiguration {
+            let requiredIDs = isHAIPOffer
+                ? Set(verified.configurations.map(\.id))
+                : Set(verified.configurations.filter { $0.format == MdocVerifier.formatIdentifier }.map(\.id))
+            guard requiredIDs.isSubset(of: x509ConfigurationIDs) else {
                 throw WalletError.unsupportedIssuerCertificateTrust
             }
         }
@@ -103,7 +107,7 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         // The wallet-initiated entry asks for the identity credential only: an issuer whose metadata
         // maps that id to another type (the admin one) gets nothing through it.
         if IdentityCredential.isWalletInitiated(offer: offer),
-           !verified.configurations.allSatisfy({ $0.vct == IdentityCredential.vct }) {
+           !verified.configurations.allSatisfy({ $0.format == "dc+sd-jwt" && $0.vct == IdentityCredential.vct }) {
             throw WalletError.invalidIssuer("The issuer's identity credential is not the expected type.")
         }
         let requirement = parsed.transactionCode.map { code in
@@ -389,15 +393,25 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             if let renewal, reused != nil, !HolderKeyRenewal.isSameAdministrator(sdJwt, as: renewal) {
                 throw WalletError.invalidCredential(String(localized: "The renewed credential is for another administrator, so it was not saved."))
             }
-            let card = try await CredentialDisplayMetadata.resolve(
-                issuerSource: configuration.displaySource, sdJwt: sdJwt, vct: configuration.vct,
-                issuerLogo: issuer.issuerLogo, issuerClaimSources: configuration.claimDisplaySources,
-                issuer: issuer.issuer, registry: typeMetadataRegistry,
-                http: http, languages: languages(), verified: verified)
+            let isMdoc = configuration.format == MdocVerifier.formatIdentifier
+            let cardName: String
+            let cardDisplay: CredentialDisplay?
+            if isMdoc {
+                cardName = configuration.name
+                cardDisplay = nil
+            } else {
+                let card = try await CredentialDisplayMetadata.resolve(
+                    issuerSource: configuration.displaySource, sdJwt: sdJwt, vct: configuration.vct,
+                    issuerLogo: issuer.issuerLogo, issuerClaimSources: configuration.claimDisplaySources,
+                    issuer: issuer.issuer, registry: typeMetadataRegistry,
+                    http: http, languages: languages(), verified: verified)
+                cardName = card.name ?? configuration.name
+                cardDisplay = card.display
+            }
             var credential = StoredCredential(
                 id: UUID(), issuer: issuer.issuer, issuerDisplayName: issuer.displayName,
                 credentialConfigurationId: configuration.id, vct: configuration.vct,
-                credentialName: card.name ?? configuration.name, claims: verified.claims,
+                credentialName: cardName, claims: verified.claims,
                 issuedAt: verified.issuedAt ?? now(), expiresAt: verified.expiresAt, keyTag: tag,
                 confirmationCode: signer.publicJWK.confirmationCode, sdJwt: sdJwt,
                 // The same key is the same second factor, as recorded now (not when the offer was read).
@@ -405,7 +419,8 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 // credential may have been deleted meanwhile).
                 secondFactorRegisteredAt: reused == nil
                     ? nil : [registeredAt(keyTag: tag), renewal?.secondFactorRegisteredAt].compactMap { $0 }.min(),
-                credentialDisplay: card.display)
+                credentialDisplay: cardDisplay,
+                credentialFormat: isMdoc ? MdocVerifier.formatIdentifier : nil)
             credential.issuerDisplayDirection = issuer.displayDirection
             do { try store.save(credential) } catch let error as WalletError { throw error } catch {
                 throw WalletError.storage(error.localizedDescription)
@@ -1061,6 +1076,16 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         _ text: String, issuer: VerifiedIssuer, configuration: VerifiedConfiguration, holderKey: PublicJWK,
         requiresX509IssuerTrust: Bool
     ) async throws -> VerifiedCredential {
+        if configuration.format == MdocVerifier.formatIdentifier {
+            return try await MdocVerifier.verify(
+                text,
+                issuer: issuer.issuer,
+                expectedDocType: configuration.vct,
+                holderKey: holderKey,
+                trustSource: issuerCertificateTrustSource,
+                requiresX509IssuerTrust: requiresX509IssuerTrust,
+                now: now())
+        }
         let parsed = try ParsedSDJWT(text)
         let key: PublicJWK
         if requiresX509IssuerTrust {

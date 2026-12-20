@@ -7,19 +7,23 @@ extension StoredCredential {
         return expiresAt <= .now
     }
 
-    /// Decodes a `picture` claim (`data:image/<jpeg|png|webp>;base64,...`) from the full SD-JWT
-    /// (not the 1,000-char display-truncated `claims` map) so portraits render cleanly on cards and tables.
+    /// Decodes a `picture` or `portrait` claim (`data:image/<jpeg|png|webp>;base64,...`) from the
+    /// full credential so portraits render cleanly on cards and detail tables.
     var pictureImage: UIImage? {
-        guard let dataURL = fullClaimString(named: "picture") else { return nil }
+        let dataURL = fullClaimString(named: "picture") ?? fullClaimString(named: "portrait")
+        guard let dataURL else { return nil }
         return Self.decodeImageDataURL(dataURL)
     }
 
-    /// Whether a claim row represents a `picture` image claim.
+    /// Whether a claim row represents a `picture` or `portrait` image claim.
     func isPictureClaim(id: String, label: String, value: String) -> Bool {
         guard pictureImage != nil else { return false }
-        let encoded = Base64URL.encode(Data("picture".utf8))
-        return id == "raw:picture" || id == "n" + encoded || id == "raw:" + encoded
-            || label.lowercased() == "picture"
+        let encodedPicture = Base64URL.encode(Data("picture".utf8))
+        let encodedPortrait = Base64URL.encode(Data("portrait".utf8))
+        let lowerLabel = label.lowercased()
+        return id == "raw:picture" || id == "n" + encodedPicture || id == "raw:" + encodedPicture
+            || id == "raw:portrait" || id == "n" + encodedPortrait || id == "raw:" + encodedPortrait
+            || lowerLabel == "picture" || lowerLabel == "portrait"
             || value.lowercased().hasPrefix("data:image/")
     }
 

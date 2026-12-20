@@ -1,0 +1,290 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// Verifies an ISO/IEC 18013-5 `mso_mdoc` (`IssuerSigned` CBOR, base64url-encoded) returned by
+/// an OpenID4VCI 1.0 + HAIP 1.0 Credential Endpoint.
+nonisolated enum MdocVerifier {
+    static let formatIdentifier = "mso_mdoc"
+    static let maxClockSkew: TimeInterval = 300
+
+    /// Parses and verifies an issued `IssuerSigned` base64url string.
+    static func verify(
+        _ base64url: String,
+        issuer: URL,
+        expectedDocType: String,
+        holderKey: PublicJWK,
+        trustSource: (any IssuerCertificateTrustSource)?,
+        requiresX509IssuerTrust: Bool,
+        now: Date
+    ) async throws -> VerifiedCredential {
+        guard let rawBytes = Base64URL.decode(base64url), !rawBytes.isEmpty else {
+            throw WalletError.invalidCredential("The mdoc credential is not valid base64url.")
+        }
+        let issuerSigned: CBORValue
+        do {
+            issuerSigned = try CBORDecoder.decode(rawBytes)
+        } catch {
+            throw WalletError.invalidCredential("The mdoc credential is not valid CBOR.")
+        }
+
+        guard let issuerAuthRaw = issuerSigned["issuerAuth"] else {
+            throw WalletError.invalidCredential("The mdoc credential is missing issuerAuth.")
+        }
+        let issuerAuth: COSE.Sign1
+        do {
+            issuerAuth = try COSE.parseSign1(issuerAuthRaw)
+        } catch {
+            throw WalletError.invalidCredential("The mdoc issuerAuth is not a valid COSE_Sign1.")
+        }
+        guard !issuerAuth.x5chain.isEmpty else {
+            throw WalletError.invalidCredential("The mdoc issuerAuth is missing x5chain.")
+        }
+
+        // Always require an independently configured certificate trust source for mso_mdoc.
+        // ISO/IEC 18013-5 Document Signer certificates are anchored to IACA roots and do not
+        // necessarily carry the OID4VCI issuer hostname in subjectAltName.
+        guard let trustSource else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        guard trustSource.supports(issuer: issuer, vct: expectedDocType) else {
+            throw WalletError.invalidIssuer("No certificate trust policy is configured for this issuer.")
+        }
+        let trustedRoots = try await trustSource.trustedRoots(
+            for: issuerAuth.x5chain, issuer: issuer, vct: expectedDocType)
+        let signingKey = try trustedDocumentSignerKey(
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: now)
+
+        guard COSE.verifyES256(issuerAuth, key: signingKey) else {
+            throw WalletError.invalidCredential("The mdoc issuerAuth signature is invalid.")
+        }
+
+        // Decode MobileSecurityObject (Tag 24 wrapped inside issuerAuth payload)
+        guard let payloadBytes = issuerAuth.payload,
+              let msoOuter = try? CBORDecoder.decode(payloadBytes),
+              let msoBytes = msoOuter.unwrappedTag(24).bytesValue,
+              let mso = try? CBORDecoder.decode(msoBytes)
+        else {
+            throw WalletError.invalidCredential("The mdoc MobileSecurityObject could not be decoded.")
+        }
+
+        guard mso["version"]?.textValue == "1.0" else {
+            throw WalletError.invalidCredential("Unsupported mdoc MSO version.")
+        }
+        guard mso["digestAlgorithm"]?.textValue == "SHA-256" else {
+            throw WalletError.invalidCredential("Unsupported mdoc digest algorithm.")
+        }
+        guard mso["docType"]?.textValue == expectedDocType else {
+            throw WalletError.invalidCredential("The mdoc docType does not match the requested credential.")
+        }
+
+        // Validity window (ISO/IEC 18013-5 §9.1.2.4 requires signed, validFrom, validUntil)
+        guard let validityInfo = mso["validityInfo"],
+              let signedText = validityInfo["signed"]?.unwrappedTag(0).textValue,
+              let validFromText = validityInfo["validFrom"]?.unwrappedTag(0).textValue,
+              let validUntilText = validityInfo["validUntil"]?.unwrappedTag(0).textValue,
+              let signedAt = parseISO8601Date(signedText),
+              let validFrom = parseISO8601Date(validFromText),
+              let validUntil = parseISO8601Date(validUntilText),
+              signedAt <= validFrom,
+              validFrom < validUntil
+        else {
+            throw WalletError.invalidCredential("The mdoc validityInfo is missing or malformed.")
+        }
+        guard validFrom <= now.addingTimeInterval(maxClockSkew) else {
+            throw WalletError.invalidCredential("The mdoc credential is not yet valid.")
+        }
+        guard validUntil > now else {
+            throw WalletError.invalidCredential("The mdoc credential has expired.")
+        }
+
+        // Holder key binding: MSO deviceKeyInfo.deviceKey must match our Secure Enclave holder key
+        guard let deviceKeyRaw = mso["deviceKeyInfo"]?["deviceKey"],
+              let deviceJWK = COSE.publicJWK(from: deviceKeyRaw),
+              deviceJWK.x == holderKey.x, deviceJWK.y == holderKey.y
+        else {
+            throw WalletError.invalidCredential("The mdoc credential is not bound to this device's key.")
+        }
+
+        // Verify valueDigests for every IssuerSignedItem
+        guard let valueDigests = mso["valueDigests"] else {
+            throw WalletError.invalidCredential("The mdoc MSO is missing valueDigests.")
+        }
+        var displayClaims: [String: String] = [:]
+        var jsonNamespaces: [String: [String: Any]] = [:]
+
+        if let rawNamespaces = issuerSigned["nameSpaces"] {
+            guard let namespaces = rawNamespaces.mapEntries else {
+                throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
+            }
+            for (nsKey, itemsValue) in namespaces {
+                guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else {
+                    throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
+                }
+                guard let nsDigests = valueDigests[nsName] else {
+                    throw WalletError.invalidCredential("Missing MSO valueDigests for namespace \(nsName).")
+                }
+                var nsJson: [String: Any] = [:]
+                var seenElementIDs = Set<String>()
+                for taggedItem in items {
+                    guard case .tag(24, let box) = taggedItem, let itemBytes = box.value.bytesValue else {
+                        throw WalletError.invalidCredential("Each IssuerSignedItem must be Tag 24 bstr.")
+                    }
+                    guard let item = try? CBORDecoder.decode(itemBytes),
+                          let digestID = item["digestID"]?.intValue,
+                          let elementID = item["elementIdentifier"]?.textValue,
+                          let elementValue = item["elementValue"]
+                    else {
+                        throw WalletError.invalidCredential("Malformed IssuerSignedItem.")
+                    }
+                    guard seenElementIDs.insert(elementID).inserted else {
+                        throw WalletError.invalidCredential("Duplicate mdoc element identifier \(nsName).\(elementID).")
+                    }
+                    guard let expectedDigest = nsDigests[Int(digestID)]?.bytesValue else {
+                        throw WalletError.invalidCredential("Missing digest for \(nsName).\(elementID).")
+                    }
+                    let actualDigest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
+                    guard actualDigest == expectedDigest else {
+                        throw WalletError.invalidCredential("Digest mismatch for \(nsName).\(elementID).")
+                    }
+                    if let formatted = formatClaimValue(elementID: elementID, value: elementValue) {
+                        if displayClaims[elementID] == nil {
+                            displayClaims[elementID] = formatted
+                        } else {
+                            displayClaims["\(nsName).\(elementID)"] = formatted
+                        }
+                    }
+                    nsJson[elementID] = jsonValue(from: elementValue)
+                }
+                jsonNamespaces[nsName] = nsJson
+            }
+        }
+
+        let resolvedPayload = (try? JSONSerialization.data(withJSONObject: jsonNamespaces)) ?? Data("{}".utf8)
+        return VerifiedCredential(
+            issuedAt: signedAt,
+            expiresAt: validUntil,
+            claims: displayClaims,
+            resolvedPayload: resolvedPayload,
+            selectivelyDisclosedPaths: [],
+            hasUndisclosedClaims: false)
+    }
+
+    // MARK: - X.509 Document Signer Trust
+
+    static func trustedDocumentSignerKey(
+        chainDER: [Data], trustedRootDER: [Data], now: Date
+    ) throws -> P256.Signing.PublicKey {
+        guard (1...8).contains(chainDER.count), !trustedRootDER.isEmpty,
+              !chainDER.contains(where: trustedRootDER.contains)
+        else {
+            throw WalletError.invalidCredential("The mdoc issuer certificate has no independent trust anchor.")
+        }
+        let chain = chainDER.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        let roots = trustedRootDER.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        guard chain.count == chainDER.count, roots.count == trustedRootDER.count else {
+            throw WalletError.invalidCredential("The mdoc issuer certificate chain is malformed.")
+        }
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateBasicX509(), &trust) == errSecSuccess,
+              let trust,
+              SecTrustSetAnchorCertificates(trust, roots as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustSetVerifyDate(trust, now as CFDate) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil),
+              SecTrustGetCertificateCount(trust) >= 2
+        else {
+            throw WalletError.invalidCredential("The mdoc Document Signer certificate is not trusted.")
+        }
+        return try extractLeafPublicKey(from: chainDER[0])
+    }
+
+    static func extractLeafPublicKey(from der: Data) throws -> P256.Signing.PublicKey {
+        guard let cert = SecCertificateCreateWithData(nil, der as CFData),
+              let secKey = SecCertificateCopyKey(cert),
+              let point = SecKeyCopyExternalRepresentation(secKey, nil) as Data?,
+              let jwk = PublicJWK(x963: point),
+              let cryptoKey = jwk.cryptoKey
+        else {
+            throw WalletError.invalidCredential("The mdoc Document Signer certificate does not carry a P-256 key.")
+        }
+        return cryptoKey
+    }
+
+    /// Extracts the full certificate chain DER from an issued `IssuerSigned` base64url string.
+    static func certificateChainDER(from base64url: String) -> [Data] {
+        guard let raw = Base64URL.decode(base64url),
+              let issuerSigned = try? CBORDecoder.decode(raw),
+              let issuerAuthRaw = issuerSigned["issuerAuth"],
+              let sign1 = try? COSE.parseSign1(issuerAuthRaw)
+        else { return [] }
+        return sign1.x5chain
+    }
+
+    /// Extracts the leaf certificate DER from an issued `IssuerSigned` base64url string.
+    static func leafCertificateDER(from base64url: String) -> Data? {
+        certificateChainDER(from: base64url).first
+    }
+
+    // MARK: - Formatting Helpers
+
+    static func formatClaimValue(elementID: String, value: CBORValue) -> String? {
+        switch value {
+        case .text(let s): return s
+        case .unsigned(let u): return String(u)
+        case .negative(let n): return String(n)
+        case .bool(let b): return b ? "true" : "false"
+        case .double(let d): return String(d)
+        case .tag(1004, let box), .tag(0, let box):
+            return box.value.textValue
+        case .tag(_, let box):
+            return formatClaimValue(elementID: elementID, value: box.value)
+        case .bytes(let data):
+            if elementID == "portrait" || elementID == "picture" {
+                return "data:image/jpeg;base64," + data.base64EncodedString()
+            }
+            return Base64URL.encode(data)
+        case .array(let items):
+            let parts = items.compactMap { formatClaimValue(elementID: elementID, value: $0) }
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        case .map(let entries):
+            let parts = entries.compactMap { k, v -> String? in
+                guard let ks = k.textValue, let vs = formatClaimValue(elementID: ks, value: v) else { return nil }
+                return "\(ks): \(vs)"
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        case .null:
+            return nil
+        }
+    }
+
+    static func jsonValue(from value: CBORValue) -> Any {
+        switch value {
+        case .text(let s): return s
+        case .unsigned(let u): return NSNumber(value: u)
+        case .negative(let n): return NSNumber(value: n)
+        case .bool(let b): return b
+        case .double(let d): return d
+        case .bytes(let data): return Base64URL.encode(data)
+        case .tag(_, let box): return jsonValue(from: box.value)
+        case .array(let items): return items.map(jsonValue)
+        case .map(let entries):
+            var dict: [String: Any] = [:]
+            for (k, v) in entries {
+                if let ks = k.textValue { dict[ks] = jsonValue(from: v) }
+            }
+            return dict
+        case .null: return NSNull()
+        }
+    }
+
+    static func parseISO8601Date(_ text: String) -> Date? {
+        let withFractional = ISO8601DateFormatter()
+        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFractional.date(from: text) { return d }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: text)
+    }
+}

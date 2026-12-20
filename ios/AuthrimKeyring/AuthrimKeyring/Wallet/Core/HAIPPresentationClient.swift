@@ -685,7 +685,11 @@ nonisolated enum HAIPPresentationRequestValidator {
 
         for credential in credentials {
             guard credential.isMdoc == isMdocQuery else { continue }
-            guard query.vcts.contains(credential.vct) else { continue }
+            if isMdocQuery {
+                guard query.vcts.contains(where: { $0.utf8.elementsEqual(credential.vct.utf8) }) else { continue }
+            } else {
+                guard query.vcts.contains(credential.vct) else { continue }
+            }
             if let expiry = credential.expiresAt, expiry <= now { continue }
             guard !credential.isBlockedByIssuer else { continue }
             if !query.authorityKeyIDs.isEmpty {

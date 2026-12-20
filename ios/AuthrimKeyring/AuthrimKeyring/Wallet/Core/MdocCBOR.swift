@@ -33,7 +33,7 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case .unsigned(let u): hasher.combine(0); hasher.combine(u)
         case .negative(let n): hasher.combine(1); hasher.combine(n)
         case .bytes(let d): hasher.combine(2); hasher.combine(d)
-        case .text(let s): hasher.combine(3); hasher.combine(s)
+        case .text(let s): hasher.combine(3); hasher.combine(Data(s.utf8))
         case .array(let a): hasher.combine(4); hasher.combine(a)
         case .map(let m):
             hasher.combine(5)
@@ -62,7 +62,7 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case (.unsigned(let a), .unsigned(let b)): return a == b
         case (.negative(let a), .negative(let b)): return a == b
         case (.bytes(let a), .bytes(let b)): return a == b
-        case (.text(let a), .text(let b)): return a == b
+        case (.text(let a), .text(let b)): return a.utf8.elementsEqual(b.utf8)
         case (.array(let a), .array(let b)): return a == b
         case (.map(let a), .map(let b)):
             guard a.count == b.count else { return false }

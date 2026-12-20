@@ -171,7 +171,9 @@ struct CredentialFaceView: View {
 
     /// The claims below the name; the full list is further down the screen.
     private func otherClaims(excludingPictures pictures: [String: UIImage]) -> [CredentialDisplayClaim] {
-        let stored = credential.credentialDisplay?.claimDisplays ?? credential.sortedClaims.map {
+        let metadataDisplays = credential.credentialDisplay?.claimDisplays
+        let isMetadataDisplayRow = metadataDisplays != nil
+        let stored = metadataDisplays ?? credential.sortedClaims.map {
             CredentialDisplayClaim(id: "raw:" + $0.name, label: $0.name, value: $0.value,
                                    description: nil, direction: .auto)
         }
@@ -180,7 +182,11 @@ struct CredentialFaceView: View {
                 id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
                 description: $0.description, direction: $0.direction)
         }
-        rows.removeAll { credential.pictureImage(forRowID: $0.id, label: $0.label, in: pictures) != nil }
+        rows.removeAll {
+            credential.pictureImage(
+                forRowID: $0.id, label: $0.label, in: pictures,
+                isMetadataDisplayRow: isMetadataDisplayRow) != nil
+        }
         if credential.isIdentityCredential {
             // The name leads the card; its parts are not repeated below it.
             let nameIDs = ["given_name", "family_name"].map { Base64URL.encode(Data($0.utf8)) }

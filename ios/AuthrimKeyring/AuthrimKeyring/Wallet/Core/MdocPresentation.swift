@@ -24,14 +24,12 @@ nonisolated enum MdocPresentation {
             namespaces = []
         }
 
-        // Index available elements by (namespace, elementIdentifier)
-        var available: [String: [(id: String, value: CBORValue)]] = [:]
-        var allTokens: [String] = []
-        var allLabels: [String] = []
+        // Index available elements by UTF-8 bytes of namespace and elementIdentifier for exact matching.
+        var available: [Data: [(id: String, idUTF8: Data, value: CBORValue)]] = [:]
 
         for (nsKey, itemsVal) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsVal.arrayValue else { continue }
-            var list: [(String, CBORValue)] = []
+            var list: [(String, Data, CBORValue)] = []
             for taggedItem in items {
                 guard case .tag(24, let box) = taggedItem,
                       let itemBytes = box.value.bytesValue,
@@ -39,11 +37,9 @@ nonisolated enum MdocPresentation {
                       let elementID = item["elementIdentifier"]?.textValue,
                       let elementValue = item["elementValue"]
                 else { continue }
-                list.append((elementID, elementValue))
-                allTokens.append("\(nsName)\0\(elementID)")
-                allLabels.append(elementID)
+                list.append((elementID, Data(elementID.utf8), elementValue))
             }
-            available[nsName] = list
+            available[Data(nsName.utf8)] = list
         }
 
         // OID4VP 1.0 §6.4.1: when `claims` is absent, disclose no selectively disclosable claims,
@@ -70,7 +66,7 @@ nonisolated enum MdocPresentation {
                 guard claim.path.count == 2,
                       case .key(let nsName) = claim.path[0],
                       case .key(let elementID) = claim.path[1],
-                      let entry = available[nsName]?.first(where: { $0.id == elementID })
+                      let entry = available[Data(nsName.utf8)]?.first(where: { $0.idUTF8 == Data(elementID.utf8) })
                 else { return nil }
                 if let allowed = claim.allowedValuesJSON {
                     guard let canonical = Self.canonicalDCQLScalarJSON(from: entry.value),
@@ -185,7 +181,7 @@ nonisolated enum MdocPresentation {
             throw WalletError.invalidCredential("The stored mdoc credential could not be decoded.")
         }
 
-        let selectedSet = Set(selectedTokens)
+        let selectedSet = Set(selectedTokens.map { Data($0.utf8) })
         var filteredNamespaces: [(CBORValue, CBORValue)] = []
         if let namespaces = issuerSigned["nameSpaces"]?.mapEntries {
             for (nsKey, itemsVal) in namespaces {
@@ -196,7 +192,7 @@ nonisolated enum MdocPresentation {
                           let item = try? CBORDecoder.decode(itemBytes),
                           let elementID = item["elementIdentifier"]?.textValue
                     else { return false }
-                    return selectedSet.contains("\(nsName)\0\(elementID)")
+                    return selectedSet.contains(Data("\(nsName)\0\(elementID)".utf8))
                 }
                 if !kept.isEmpty {
                     filteredNamespaces.append((.text(nsName), .array(kept)))

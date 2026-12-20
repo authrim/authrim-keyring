@@ -52,7 +52,9 @@ struct CredentialDetailView: View {
                 }
                 if let rows = credential.credentialDisplay?.claimDisplays, !rows.isEmpty {
                     ForEach(rows) { claim in
-                        if let picture = credential.pictureImage(forRowID: claim.id, label: claim.label, in: pictures) {
+                        if let picture = credential.pictureImage(
+                            forRowID: claim.id, label: claim.label, in: pictures,
+                            isMetadataDisplayRow: true) {
                             LabeledContent(claim.direction.isolate(claim.label)) {
                                 Image(uiImage: picture)
                                     .resizable()
@@ -76,7 +78,9 @@ struct CredentialDetailView: View {
                     }
                 } else {
                     ForEach(credential.sortedClaims, id: \.name) { claim in
-                        if let picture = credential.pictureImage(forRowID: "raw:" + claim.name, label: claim.name, in: pictures) {
+                        if let picture = credential.pictureImage(
+                            forRowID: "raw:" + claim.name, label: claim.name, in: pictures,
+                            isMetadataDisplayRow: false) {
                             LabeledContent(claim.name) {
                                 Image(uiImage: picture)
                                     .resizable()

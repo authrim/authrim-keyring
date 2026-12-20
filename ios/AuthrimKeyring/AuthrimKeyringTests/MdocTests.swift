@@ -484,10 +484,14 @@ struct MdocTests {
             credentialDisplay: nil)
         let resolved = cred.pictureImagesByClaimName
         #expect(cred.pictureImage != nil)
-        #expect(cred.pictureImage(forRowID: "raw:portrait", label: "portrait", in: resolved) != nil)
-        #expect(cred.pictureImage(forRowID: "raw:picture", label: "picture", in: resolved) == nil)
+        #expect(cred.pictureImage(forRowID: "raw:portrait", label: "portrait", in: resolved, isMetadataDisplayRow: false) != nil)
+        #expect(cred.pictureImage(forRowID: "raw:picture", label: "picture", in: resolved, isMetadataDisplayRow: false) == nil)
         // Label alone must never override a different claim's stable ID
-        #expect(cred.pictureImage(forRowID: "raw:picture", label: "Portrait", in: resolved) == nil)
+        #expect(cred.pictureImage(forRowID: "raw:picture", label: "Portrait", in: resolved, isMetadataDisplayRow: false) == nil)
+        // Raw literal claim whose name happens to equal base64url("portrait") must not collide
+        let encodedPortrait = Base64URL.encode(Data("portrait".utf8))
+        #expect(cred.pictureImage(forRowID: "raw:" + encodedPortrait, label: encodedPortrait, in: resolved, isMetadataDisplayRow: false) == nil)
+        #expect(cred.pictureImage(forRowID: "raw:" + encodedPortrait, label: "Portrait", in: resolved, isMetadataDisplayRow: true) != nil)
     }
 
     @Test func cborRejectsDuplicateMapKeys() {
@@ -869,6 +873,47 @@ struct MdocTests {
                 trustSource: StaticMdocTrustSource(roots: [rootDER]),
                 requiresX509IssuerTrust: true, now: Self.now)
         }
+    }
+
+    @Test func cborAndMdocPresentationCompareTextKeysByteForByte() throws {
+        let nfc = "org.example.caf\u{00E9}"
+        let nfd = "org.example.cafe\u{0301}"
+        #expect(CBORValue.text(nfc) != CBORValue.text(nfd))
+
+        // Distinct NFC & NFD CBOR map keys must NOT be rejected as duplicates
+        let mapData = CBOREncoder.encode(.map([(.text(nfc), .int(1)), (.text(nfd), .int(2))]))
+        let decoded = try CBORDecoder.decode(mapData)
+        #expect(decoded[nfc] == .int(1))
+        #expect(decoded[nfd] == .int(2))
+
+        // MdocPresentation.select requires byte-exact namespace and element matching
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let base64url = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: nfd,
+            elements: [(nfd, .text("ok"))],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        #expect(MdocPresentation.select(
+            from: base64url,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key(nfc), .key(nfd)], allowedValuesJSON: nil)],
+            claimSets: nil) == nil)
+        #expect(MdocPresentation.select(
+            from: base64url,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key(nfd), .key(nfc)], allowedValuesJSON: nil)],
+            claimSets: nil) == nil)
+        #expect(MdocPresentation.select(
+            from: base64url,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key(nfd), .key(nfd)], allowedValuesJSON: nil)],
+            claimSets: nil) != nil)
     }
 }
 

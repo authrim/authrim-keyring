@@ -33,11 +33,20 @@ extension StoredCredential {
 
     /// Returns the decoded image for a specific claim row only when that claim's stable ID matches
     /// a claim that actually supplied a valid image in `resolved`.
-    func pictureImage(forRowID id: String, label: String, in resolved: [String: UIImage]) -> UIImage? {
+    func pictureImage(
+        forRowID id: String,
+        label: String,
+        in resolved: [String: UIImage],
+        isMetadataDisplayRow: Bool
+    ) -> UIImage? {
         guard !resolved.isEmpty else { return nil }
         for (name, image) in resolved {
-            let encoded = Base64URL.encode(Data(name.utf8))
-            if id == "raw:" + name || id == "n" + encoded || id == "raw:" + encoded {
+            if isMetadataDisplayRow {
+                let encoded = Base64URL.encode(Data(name.utf8))
+                if id == "n" + encoded || id == "raw:" + encoded {
+                    return image
+                }
+            } else if id == "raw:" + name {
                 return image
             }
         }

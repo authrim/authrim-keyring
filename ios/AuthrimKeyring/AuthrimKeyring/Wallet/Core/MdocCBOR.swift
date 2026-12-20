@@ -466,6 +466,16 @@ nonisolated enum COSE {
         let protectedHeaders: CBORValue = protectedBytes.isEmpty
             ? .map([])
             : try CBORDecoder.decode(protectedBytes)
+        // RFC 9052 §3: header labels MUST NOT be duplicated across protected and unprotected buckets.
+        guard let protectedEntries = protectedHeaders.mapEntries,
+              let unprotectedEntries = elements[1].mapEntries
+        else {
+            throw CBORError.invalidStructure("COSE_Sign1 headers must be maps")
+        }
+        let protectedKeySet = Set(protectedEntries.map(\.0))
+        if unprotectedEntries.contains(where: { protectedKeySet.contains($0.0) }) {
+            throw CBORError.invalidStructure("Duplicate COSE header label across protected and unprotected headers")
+        }
         // RFC 9052 §3.1: `crit` (label 2) MUST only appear in protected headers, every listed
         // label MUST be understood by this verification path, and MUST be present in protected headers.
         if elements[1][2] != nil {

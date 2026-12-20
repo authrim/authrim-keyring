@@ -384,9 +384,11 @@ nonisolated enum MdocVerifier {
 
     static func parseISO8601Date(_ text: String) -> Date? {
         // Strict RFC 3339 date-time: YYYY-MM-DD(T|t)HH:MM:SS(.frac)?(Z|z|[+-]HH:MM)
-        let pattern = #"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))$"#
+        let pattern = #"\A(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))\z"#
+        let fullRange = NSRange(text.startIndex..., in: text)
         guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+              let match = regex.firstMatch(in: text, range: fullRange),
+              match.range == fullRange
         else { return nil }
 
         func capture(_ idx: Int) -> String? {

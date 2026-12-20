@@ -669,8 +669,14 @@ nonisolated enum HAIPPresentationRequestValidator {
         if let rawClaimSets = raw["claim_sets"] {
             guard let claims, !claims.isEmpty,
                   let sets = rawClaimSets as? [[String]], !sets.isEmpty,
-                  sets.allSatisfy({ !$0.isEmpty })
+                  claims.allSatisfy({ $0.id != nil && !($0.id?.isEmpty ?? true) })
             else { throw invalid }
+            let definedClaimIDs = Set(claims.compactMap(\.id))
+            guard sets.allSatisfy({ set in
+                !set.isEmpty
+                    && Set(set).count == set.count
+                    && set.allSatisfy { definedClaimIDs.contains($0) }
+            }) else { throw invalid }
             claimSets = sets
         }
 

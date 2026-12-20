@@ -1020,9 +1020,10 @@ struct MdocTests {
         #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00Z") != nil)
         #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00.123Z") != nil)
         #expect(MdocVerifier.parseISO8601Date("2027-01-01T09:00:00+09:00") != nil)
-        // Invalid calendar date (Feb 30) and trailing garbage must be rejected
+        // Invalid calendar date (Feb 30), trailing garbage, and trailing newline must be rejected
         #expect(MdocVerifier.parseISO8601Date("2027-02-30T00:00:00Z") == nil)
         #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00Zabc") == nil)
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00Z\n") == nil)
         #expect(MdocVerifier.parseISO8601Date("2027-01-01T25:00:00Z") == nil)
     }
 
@@ -1031,6 +1032,22 @@ struct MdocTests {
         let dupNaN = Data([0xa2, 0xf9, 0x7e, 0x00, 0x01, 0xf9, 0x7e, 0x00, 0x02])
         #expect(throws: CBORError.self) {
             _ = try CBORDecoder.decode(dupNaN)
+        }
+    }
+
+    @Test func coseSign1RejectsDuplicateLabelsAcrossHeaderBuckets() throws {
+        let protectedBytes = CBOREncoder.encode(.map([
+            (.int(COSE.headerAlg), .int(COSE.algES256)),
+            (.int(COSE.headerX5Chain), .bytes(Data([0x01]))),
+        ]))
+        let sign1: CBORValue = .array([
+            .bytes(protectedBytes),
+            .map([(.int(COSE.headerX5Chain), .bytes(Data([0x02])))]),
+            .bytes(Data([0xaa])),
+            .bytes(Data(repeating: 0x11, count: 64)),
+        ])
+        #expect(throws: CBORError.self) {
+            _ = try COSE.parseSign1(sign1)
         }
     }
 }

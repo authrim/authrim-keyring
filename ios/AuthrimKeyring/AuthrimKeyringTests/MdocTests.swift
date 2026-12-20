@@ -988,6 +988,33 @@ struct MdocTests {
             _ = try CBORDecoder.decode(raw)
         }
     }
+
+    @Test func mdocRejectsValidUntilExceedingDocumentSignerExpiry() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let farFuture = Self.now.addingTimeInterval(10 * 365 * 24 * 3600)
+        let encoded = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "org.iso.18013.5.1",
+            elements: [("family_name", .text("Yamada"))],
+            deviceJWK: deviceJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: farFuture)
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                encoded, issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true, now: Self.now)
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

@@ -99,9 +99,12 @@ nonisolated enum MdocVerifier {
         guard validUntil > now else {
             throw WalletError.invalidCredential("The mdoc credential has expired.")
         }
-        // ISO/IEC 18013-5 §9.3.1: the Document Signer certificate must also have been valid at MSO signing time.
+        // ISO/IEC 18013-5 §9.3.1: the Document Signer certificate must be valid at MSO signing time
+        // and must not expire before the MSO's validUntil boundary.
         _ = try trustedDocumentSignerKey(
             chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: signedAt)
+        _ = try trustedDocumentSignerKey(
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: validUntil)
 
         // Holder key binding: MSO deviceKeyInfo.deviceKey must match our Secure Enclave holder key
         guard let deviceKeyRaw = mso["deviceKeyInfo"]?["deviceKey"],
@@ -245,9 +248,14 @@ nonisolated enum MdocVerifier {
               SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
               SecTrustSetVerifyDate(trust, now as CFDate) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil),
-              SecTrustGetCertificateCount(trust) >= 2
+              let evaluatedChain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              evaluatedChain.count >= 2
         else {
             throw WalletError.invalidCredential("The mdoc Document Signer certificate is not trusted.")
+        }
+        let evaluatedDER = Set(evaluatedChain.map { SecCertificateCopyData($0) as Data })
+        guard chainDER.allSatisfy({ evaluatedDER.contains($0) }) else {
+            throw WalletError.invalidCredential("The mdoc issuer certificate chain contains unused certificates.")
         }
         return try extractLeafPublicKey(from: chainDER[0])
     }

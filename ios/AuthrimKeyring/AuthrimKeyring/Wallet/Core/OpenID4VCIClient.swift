@@ -149,13 +149,15 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 claimNames: verified.configuration.claimNames,
                 renewsCredential: renewals[verified.configuration.id] != nil,
                 nameDirection: verified.configuration.displaySource?.direction,
-                claimNameDirections: verified.configuration.claimNameDirections),
+                claimNameDirections: verified.configuration.claimNameDirections,
+                format: verified.configuration.format),
             additionalCredentials: verified.additionalConfigurations.map { configuration in
                 OfferedCredential(
                     id: configuration.id, name: configuration.name,
                     claimNames: configuration.claimNames, renewsCredential: renewals[configuration.id] != nil,
                     nameDirection: configuration.displaySource?.direction,
-                    claimNameDirections: configuration.claimNameDirections)
+                    claimNameDirections: configuration.claimNameDirections,
+                    format: configuration.format)
             },
             transactionCode: requirement,
             authorizationRequired: {

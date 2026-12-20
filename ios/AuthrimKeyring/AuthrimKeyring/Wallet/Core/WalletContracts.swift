@@ -8,6 +8,7 @@ struct OfferedCredential: Identifiable, Sendable {
     let renewsCredential: Bool
     var nameDirection: CredentialTextDirection? = nil
     var claimNameDirections: [CredentialTextDirection] = []
+    var format: String? = nil
 }
 
 struct CredentialOfferPreview: Identifiable, Sendable {

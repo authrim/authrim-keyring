@@ -615,7 +615,7 @@ nonisolated enum HAIPPresentationRequestValidator {
 
         var claims: [DCQLClaimQuery]?
         if let rawClaims = raw["claims"] {
-            guard let list = rawClaims as? [[String: Any]] else { throw invalid }
+            guard let list = rawClaims as? [[String: Any]], !list.isEmpty else { throw invalid }
             var parsed: [DCQLClaimQuery] = []
             var seenClaimIDs = Set<String>()
             for item in list {
@@ -629,8 +629,22 @@ nonisolated enum HAIPPresentationRequestValidator {
                 var allowedValues: [String]?
                 if let rawValues = item["values"] {
                     guard let values = rawValues as? [Any], !values.isEmpty else { throw invalid }
-                    let encoded = values.compactMap(SDJWTSelectiveDisclosure.canonicalScalarJSON)
-                    guard encoded.count == values.count else { throw invalid }
+                    let encoded: [String] = try values.map { value in
+                        let isSupportedScalar: Bool
+                        if value is String {
+                            isSupportedScalar = true
+                        } else if let num = value as? NSNumber {
+                            isSupportedScalar =
+                                CFGetTypeID(num) == CFBooleanGetTypeID()
+                                || !CFNumberIsFloatType(num as CFNumber)
+                        } else {
+                            isSupportedScalar = false
+                        }
+                        guard isSupportedScalar,
+                              let canonical = SDJWTSelectiveDisclosure.canonicalScalarJSON(value)
+                        else { throw invalid }
+                        return canonical
+                    }
                     allowedValues = encoded
                 }
                 let intentToRetain: Bool?

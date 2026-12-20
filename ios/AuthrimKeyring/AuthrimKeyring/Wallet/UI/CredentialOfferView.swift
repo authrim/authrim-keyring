@@ -164,7 +164,17 @@ private struct CredentialOfferForm: View {
                                          ? Color.accentColor : Color.secondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text((credential.nameDirection ?? .auto).isolate(credential.name)).font(.headline)
+                        HStack(spacing: 6) {
+                            Text((credential.nameDirection ?? .auto).isolate(credential.name)).font(.headline)
+                            if hasMixedFormats, let badge = formatDisplayLabel(credential.format) {
+                                Text(badge)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
                         ForEach(credential.claimNames.indices, id: \.self) { index in
                             Text((index < credential.claimNameDirections.count
                                   ? credential.claimNameDirections[index] : .auto)
@@ -177,10 +187,24 @@ private struct CredentialOfferForm: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(([credential.name] + credential.claimNames).joined(separator: ", "))
+            .accessibilityLabel(([credential.name]
+                + (hasMixedFormats ? [formatDisplayLabel(credential.format)].compactMap { $0 } : [])
+                + credential.claimNames).joined(separator: ", "))
             .accessibilityValue(flow.selectedConfigurationIds.contains(credential.id)
                                 ? Text("Selected") : Text("Not selected"))
             .accessibilityHint("Double tap to change selection")
+        }
+    }
+
+    private var hasMixedFormats: Bool {
+        Set(preview.credentials.compactMap(\.format)).count > 1
+    }
+
+    private func formatDisplayLabel(_ format: String?) -> String? {
+        switch format {
+        case MdocVerifier.formatIdentifier: return "mDoc"
+        case "dc+sd-jwt": return "SD-JWT"
+        default: return format
         }
     }
 

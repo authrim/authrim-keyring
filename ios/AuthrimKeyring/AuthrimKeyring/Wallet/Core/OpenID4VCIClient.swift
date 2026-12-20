@@ -76,33 +76,25 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
         let supportsWalletAttestation = URL(string: parsed.credentialIssuer).map {
             walletAttestationProvider?.supports(issuer: $0) == true
         } == true
-        let resolved = try await IssuerMetadata.resolve(
+        let verified = try await IssuerMetadata.resolve(
             offer: parsed, http: http, preferredLanguages: languages(),
             supportsKeyAttestation: supportsKeyAttestation,
             canAuthenticateWithWalletAttestation: supportsWalletAttestation,
-            isHAIPOffer: isHAIPOffer)
+            isHAIPOffer: isHAIPOffer,
+            isMdocTrusted: { [issuerCertificateTrustSource] issuer, docType in
+                issuerCertificateTrustSource?.supports(issuer: issuer, vct: docType) == true
+            })
         // A configured ecosystem certificate policy applies to its issuer and credential type
         // regardless of the untrusted QR wrapper. HAIP links additionally require a policy for
         // every supported configuration before the one-time code is redeemed.
-        let x509ConfigurationIDs = Set(resolved.configurations.compactMap { configuration in
-            issuerCertificateTrustSource?.supports(issuer: resolved.issuer, vct: configuration.vct) == true
+        let x509ConfigurationIDs = Set(verified.configurations.compactMap { configuration in
+            issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true
                 ? configuration.id : nil
         })
-        let verified: VerifiedIssuer
         if isHAIPOffer {
-            guard Set(resolved.configurations.map(\.id)).isSubset(of: x509ConfigurationIDs) else {
+            guard Set(verified.configurations.map(\.id)).isSubset(of: x509ConfigurationIDs) else {
                 throw WalletError.unsupportedIssuerCertificateTrust
             }
-            verified = resolved
-        } else {
-            // For ordinary mixed-format offers, keep supported SD-JWT configurations and only those
-            // mdoc configurations backed by an independently configured certificate trust policy.
-            guard let filtered = resolved.filteringConfigurations({ config in
-                config.format != MdocVerifier.formatIdentifier || x509ConfigurationIDs.contains(config.id)
-            }) else {
-                throw WalletError.unsupportedIssuerCertificateTrust
-            }
-            verified = filtered
         }
         // Check that a configured ecosystem list is independently trusted and still fresh before
         // presenting a one-time-code offer. Recheck at issuance in case it expires meanwhile.

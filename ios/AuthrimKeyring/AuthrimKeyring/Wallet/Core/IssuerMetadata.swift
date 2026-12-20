@@ -106,7 +106,8 @@ nonisolated enum IssuerMetadata {
         offer: ParsedOffer, http: WalletHTTP, preferredLanguages: [String],
         supportsKeyAttestation: Bool = false,
         canAuthenticateWithWalletAttestation: Bool = false,
-        isHAIPOffer: Bool = false
+        isHAIPOffer: Bool = false,
+        isMdocTrusted: ((URL, String) -> Bool)? = nil
     ) async throws -> VerifiedIssuer {
         let issuer = try issuerURL(offer.credentialIssuer)
         guard let metadataURL = wellKnownURL(for: issuer, suffix: "openid-credential-issuer") else {
@@ -256,6 +257,7 @@ nonisolated enum IssuerMetadata {
         let configurations = metadata["credential_configurations_supported"] as? [String: Any] ?? [:]
         var supported: [VerifiedConfiguration] = []
         var requiresUnsupportedKeyAttestation = false
+        var skippedUntrustedMdoc = false
         for id in offer.configurationIds {
             guard let raw = configurations[id] as? [String: Any] else { continue }
             let proofTypes = raw["proof_types_supported"] as? [String: Any]
@@ -269,6 +271,13 @@ nonisolated enum IssuerMetadata {
             if let configuration = configuration(
                 id: id, raw: raw, languages: preferredLanguages, keyAttestationRequirements: requirements)
             {
+                if !isHAIPOffer,
+                   configuration.format == MdocVerifier.formatIdentifier,
+                   let isMdocTrusted,
+                   !isMdocTrusted(issuer, configuration.vct) {
+                    skippedUntrustedMdoc = true
+                    continue
+                }
                 supported.append(configuration)
             }
         }
@@ -276,6 +285,9 @@ nonisolated enum IssuerMetadata {
         // unsupported holder proof and then redeem the code for only the other types.
         if requiresUnsupportedKeyAttestation { throw WalletError.unsupportedKeyAttestation }
         guard let configuration = supported.first else {
+            if skippedUntrustedMdoc {
+                throw WalletError.unsupportedIssuerCertificateTrust
+            }
             // The issuer does not list any of them (a tenant lists a credential only when it enabled it).
             if !offer.configurationIds.contains(where: { configurations[$0] != nil }) {
                 throw WalletError.credentialNotOffered
@@ -355,7 +367,11 @@ nonisolated enum IssuerMetadata {
                   let signingAlgs = raw["credential_signing_alg_values_supported"] as? [Any],
                   signingAlgs.contains(where: { alg in
                       if let s = alg as? String { return s == "ES256" }
-                      if let n = alg as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue == -7 }
+                      if let n = alg as? NSNumber,
+                         CFGetTypeID(n) != CFBooleanGetTypeID(),
+                         !CFNumberIsFloatType(n as CFNumber) {
+                          return n.int64Value == -7
+                      }
                       return false
                   })
             else { return nil }

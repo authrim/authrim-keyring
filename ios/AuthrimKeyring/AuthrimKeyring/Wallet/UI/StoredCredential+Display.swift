@@ -7,48 +7,72 @@ extension StoredCredential {
         return expiresAt <= .now
     }
 
-    /// Decodes a `picture` or `portrait` claim (`data:image/<jpeg|png|webp>;base64,...`) from the
-    /// full credential so portraits render cleanly on cards and detail tables.
-    var pictureImage: UIImage? {
+    /// Decodes `picture` and/or `portrait` claims (`data:image/<jpeg|png|webp>;base64,...`) in a
+    /// single credential parse, keyed by the exact claim name that supplied each valid image.
+    var pictureImagesByClaimName: [String: UIImage] {
+        var result: [String: UIImage] = [:]
+        let candidates = fullImageClaimStrings()
         for name in ["picture", "portrait"] {
-            if let dataURL = fullClaimString(named: name),
+            if let dataURL = candidates[name],
                let image = Self.decodeImageDataURL(dataURL) {
+                result[name] = image
+            }
+        }
+        return result
+    }
+
+    /// Primary decoded `picture` or `portrait` image for card display.
+    var pictureImage: UIImage? {
+        let images = pictureImagesByClaimName
+        return images["picture"] ?? images["portrait"]
+    }
+
+    /// Returns the decoded image for a specific claim row only when that claim actually supplied
+    /// a valid image in `resolved` (avoiding repeated credential decodes and avoiding replacing
+    /// a non-image `picture` URL with a `portrait` image).
+    func pictureImage(forRowID id: String, label: String, in resolved: [String: UIImage]) -> UIImage? {
+        guard !resolved.isEmpty else { return nil }
+        let lowerLabel = label.lowercased()
+        for name in ["picture", "portrait"] {
+            guard let image = resolved[name] else { continue }
+            let encoded = Base64URL.encode(Data(name.utf8))
+            if id == "raw:" + name || id == "n" + encoded || id == "raw:" + encoded || lowerLabel == name {
                 return image
             }
         }
         return nil
     }
 
-    /// Whether a claim row represents a `picture` or `portrait` image claim.
-    func isPictureClaim(id: String, label: String, value: String) -> Bool {
-        guard pictureImage != nil else { return false }
-        let encodedPicture = Base64URL.encode(Data("picture".utf8))
-        let encodedPortrait = Base64URL.encode(Data("portrait".utf8))
-        let lowerLabel = label.lowercased()
-        return id == "raw:picture" || id == "n" + encodedPicture || id == "raw:" + encodedPicture
-            || id == "raw:portrait" || id == "n" + encodedPortrait || id == "raw:" + encodedPortrait
-            || lowerLabel == "picture" || lowerLabel == "portrait"
-            || value.lowercased().hasPrefix("data:image/")
-    }
-
-    private func fullClaimString(named target: String) -> String? {
+    private func fullImageClaimStrings() -> [String: String] {
         if isMdoc {
-            return MdocVerifier.imageDataURL(named: target, from: sdJwt) ?? claims[target]
+            var found = MdocVerifier.imageDataURLs(from: sdJwt)
+            for name in ["picture", "portrait"] where found[name] == nil {
+                if let fallback = claims[name] { found[name] = fallback }
+            }
+            return found
         }
-        guard let parsed = try? ParsedSDJWT(sdJwt) else { return claims[target] }
-        for disclosure in parsed.disclosures {
-            guard let data = Base64URL.decode(disclosure),
-                  let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
-                  array.count == 3,
-                  let name = array[1] as? String, name == target,
-                  let value = array[2] as? String
-            else { continue }
-            return value
+        var found: [String: String] = [:]
+        if let parsed = try? ParsedSDJWT(sdJwt) {
+            for disclosure in parsed.disclosures {
+                guard let data = Base64URL.decode(disclosure),
+                      let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
+                      array.count == 3,
+                      let name = array[1] as? String,
+                      (name == "picture" || name == "portrait"),
+                      let value = array[2] as? String
+                else { continue }
+                found[name] = value
+            }
+            if let parts = JWS.parse(parsed.issuerJWT) {
+                for name in ["picture", "portrait"] where found[name] == nil {
+                    if let value = parts.payload[name] as? String { found[name] = value }
+                }
+            }
         }
-        if let parts = JWS.parse(parsed.issuerJWT), let value = parts.payload[target] as? String {
-            return value
+        for name in ["picture", "portrait"] where found[name] == nil {
+            if let fallback = claims[name] { found[name] = fallback }
         }
-        return claims[target]
+        return found
     }
 
     private static func decodeImageDataURL(_ text: String) -> UIImage? {

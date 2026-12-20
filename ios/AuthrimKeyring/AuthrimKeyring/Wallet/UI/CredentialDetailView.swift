@@ -43,13 +43,13 @@ struct CredentialDetailView: View {
                 LabeledContent("Type", value: credential.vct)
             }
             Section("Claims") {
+                let pictures = credential.pictureImagesByClaimName
                 if credential.claims.isEmpty {
                     Text("No claims").foregroundStyle(.secondary)
                 }
                 if let rows = credential.credentialDisplay?.claimDisplays, !rows.isEmpty {
                     ForEach(rows) { claim in
-                        if let picture = credential.pictureImage,
-                           credential.isPictureClaim(id: claim.id, label: claim.label, value: claim.value) {
+                        if let picture = credential.pictureImage(forRowID: claim.id, label: claim.label, in: pictures) {
                             LabeledContent(claim.direction.isolate(claim.label)) {
                                 Image(uiImage: picture)
                                     .resizable()
@@ -73,8 +73,7 @@ struct CredentialDetailView: View {
                     }
                 } else {
                     ForEach(credential.sortedClaims, id: \.name) { claim in
-                        if let picture = credential.pictureImage,
-                           credential.isPictureClaim(id: "raw:" + claim.name, label: claim.name, value: claim.value) {
+                        if let picture = credential.pictureImage(forRowID: "raw:" + claim.name, label: claim.name, in: pictures) {
                             LabeledContent(claim.name) {
                                 Image(uiImage: picture)
                                     .resizable()

@@ -493,7 +493,11 @@ nonisolated enum HAIPPresentationRequestValidator {
             func supportsES256(_ raw: Any?) -> Bool {
                 guard let list = raw as? [Any], !list.isEmpty else { return true }
                 return list.contains { item in
-                    if let n = item as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue == -7 }
+                    if let n = item as? NSNumber,
+                       CFGetTypeID(n) != CFBooleanGetTypeID(),
+                       !CFNumberIsFloatType(n as CFNumber) {
+                        return n.int64Value == -7
+                    }
                     if let s = item as? String { return s == "ES256" }
                     return false
                 }

@@ -176,7 +176,8 @@ struct CredentialFaceView: View {
                 id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
                 description: $0.description, direction: $0.direction)
         }
-        rows.removeAll { credential.isPictureClaim(id: $0.id, label: $0.label, value: $0.value) }
+        let pictures = credential.pictureImagesByClaimName
+        rows.removeAll { credential.pictureImage(forRowID: $0.id, label: $0.label, in: pictures) != nil }
         if credential.isIdentityCredential {
             // The name leads the card; its parts are not repeated below it.
             let nameIDs = ["given_name", "family_name"].map { Base64URL.encode(Data($0.utf8)) }

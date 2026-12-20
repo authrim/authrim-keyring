@@ -132,6 +132,7 @@ nonisolated enum MdocVerifier {
                     }
                     guard let item = try? CBORDecoder.decode(itemBytes),
                           let digestID = item["digestID"]?.uint64Value,
+                          let random = item["random"]?.bytesValue, !random.isEmpty,
                           let elementID = item["elementIdentifier"]?.textValue,
                           let elementValue = item["elementValue"]
                     else {
@@ -230,31 +231,33 @@ nonisolated enum MdocVerifier {
         certificateChainDER(from: base64url).first
     }
 
-    /// Extracts the full untruncated image data URL for a `portrait` or `picture` element from
-    /// an `IssuerSigned` base64url string (since `displayClaims` bounds display text length).
-    static func imageDataURL(named target: String, from base64url: String) -> String? {
+    /// Extracts the full untruncated image data URLs (`picture` and/or `portrait`) from an
+    /// `IssuerSigned` base64url string in a single CBOR decode pass.
+    static func imageDataURLs(from base64url: String) -> [String: String] {
         guard let raw = Base64URL.decode(base64url),
               let issuerSigned = try? CBORDecoder.decode(raw),
               let namespaces = issuerSigned["nameSpaces"]?.mapEntries
-        else { return nil }
+        else { return [:] }
+        var found: [String: String] = [:]
         for (_, itemsValue) in namespaces {
             guard let items = itemsValue.arrayValue else { continue }
             for taggedItem in items {
                 guard case .tag(24, let box) = taggedItem,
                       let itemBytes = box.value.bytesValue,
                       let item = try? CBORDecoder.decode(itemBytes),
-                      item["elementIdentifier"]?.textValue == target,
+                      let elementID = item["elementIdentifier"]?.textValue,
+                      (elementID == "portrait" || elementID == "picture"),
+                      found[elementID] == nil,
                       let elementValue = item["elementValue"]
                 else { continue }
                 if case .bytes(let data) = elementValue {
-                    return "data:image/jpeg;base64," + data.base64EncodedString()
-                }
-                if let text = elementValue.textValue {
-                    return text
+                    found[elementID] = "data:image/jpeg;base64," + data.base64EncodedString()
+                } else if let text = elementValue.textValue {
+                    found[elementID] = text
                 }
             }
         }
-        return nil
+        return found
     }
 
     // MARK: - Formatting Helpers

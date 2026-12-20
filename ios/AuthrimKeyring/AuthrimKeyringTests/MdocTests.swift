@@ -398,7 +398,70 @@ struct MdocTests {
         }
     }
 
-    @Test func pictureImageFallsBackFromNonImagePictureToPortrait() {
+    @Test func mdocRejectsIssuerSignedItemMissingRandom() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let ns = "org.iso.18013.5.1"
+
+        // Missing mandatory `random` bstr
+        let itemMap: CBORValue = .map([
+            (.text("digestID"), .unsigned(0)),
+            (.text("elementIdentifier"), .text("family_name")),
+            (.text("elementValue"), .text("Yamada")),
+        ])
+        let taggedItem = CBORValue.tagged(24, .bytes(CBOREncoder.encode(itemMap)))
+        let digest = Data(SHA256.hash(data: CBOREncoder.encode(taggedItem)))
+
+        let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+        let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+        let coseKey: CBORValue = .map([
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bytes(yBytes)),
+        ])
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        let mso: CBORValue = .map([
+            (.text("version"), .text("1.0")),
+            (.text("digestAlgorithm"), .text("SHA-256")),
+            (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(0), .bytes(digest))]))])),
+            (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("validityInfo"), .map([
+                (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+            ])),
+        ])
+        let issuerAuth = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+            sign: { try leafKey.signature(for: $0).rawRepresentation })
+        let issuerSigned: CBORValue = .map([
+            (.text("nameSpaces"), .map([(.text(ns), .array([taggedItem]))])),
+            (.text("issuerAuth"), issuerAuth),
+        ])
+        let encoded = Base64URL.encode(CBOREncoder.encode(issuerSigned))
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                encoded,
+                issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: "org.iso.18013.5.1.mDL",
+                holderKey: deviceJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true,
+                now: Self.now)
+        }
+    }
+
+    @Test func pictureImageFallsBackFromNonImagePictureToPortraitAndMatchesOnlyPortraitRow() {
         // 1x1 transparent PNG
         let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         let cred = StoredCredential(
@@ -419,7 +482,10 @@ struct MdocTests {
             sdJwt: "not-a-jwt",
             secondFactorRegisteredAt: nil,
             credentialDisplay: nil)
+        let resolved = cred.pictureImagesByClaimName
         #expect(cred.pictureImage != nil)
+        #expect(cred.pictureImage(forRowID: "raw:portrait", label: "portrait", in: resolved) != nil)
+        #expect(cred.pictureImage(forRowID: "raw:picture", label: "picture", in: resolved) == nil)
     }
 }
 

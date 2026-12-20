@@ -679,6 +679,151 @@ struct MdocTests {
             claimSets: nil)
         #expect(unmatched == nil)
     }
+
+    @Test func cosePublicJWKHonorsAlgAndKeyOps() throws {
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let xBytes = try #require(Base64URL.decode(holderJWK.x))
+        let yBytes = try #require(Base64URL.decode(holderJWK.y))
+        let baseEntries: [(CBORValue, CBORValue)] = [
+            (.int(1), .int(2)),
+            (.int(-1), .int(1)),
+            (.int(-2), .bytes(xBytes)),
+            (.int(-3), .bytes(yBytes)),
+        ]
+
+        // Compatible alg (-7) and key_ops ([2] verify) accepted
+        #expect(COSE.publicJWK(from: .map(baseEntries + [(.int(3), .int(-7)), (.int(4), .array([.int(2)]))])) != nil)
+        // Incompatible alg (-25 ECDH-ES) rejected
+        #expect(COSE.publicJWK(from: .map(baseEntries + [(.int(3), .int(-25))])) == nil)
+        // Incompatible key_ops ([7] derive key) rejected
+        #expect(COSE.publicJWK(from: .map(baseEntries + [(.int(4), .array([.int(7)]))])) == nil)
+        // Empty key_ops rejected
+        #expect(COSE.publicJWK(from: .map(baseEntries + [(.int(4), .array([]))])) == nil)
+    }
+
+    @Test func mdocRejectsEmptyDigestAndNamespaceCollections() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let xBytes = try #require(Base64URL.decode(deviceJWK.x))
+        let yBytes = try #require(Base64URL.decode(deviceJWK.y))
+        let coseKey: CBORValue = .map([
+            (.int(1), .int(2)), (.int(-1), .int(1)), (.int(-2), .bytes(xBytes)), (.int(-3), .bytes(yBytes)),
+        ])
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+
+        func build(valueDigests: CBORValue, nameSpaces: CBORValue?) throws -> String {
+            let mso: CBORValue = .map([
+                (.text("version"), .text("1.0")),
+                (.text("digestAlgorithm"), .text("SHA-256")),
+                (.text("valueDigests"), valueDigests),
+                (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
+                (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+                (.text("validityInfo"), .map([
+                    (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                    (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
+                    (.text("validUntil"), .tagged(0, .text(fmt.string(from: Self.now.addingTimeInterval(3600))))),
+                ])),
+            ])
+            let issuerAuth = try COSE.makeSign1(
+                protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+                unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+                payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(mso)))),
+                sign: { try leafKey.signature(for: $0).rawRepresentation })
+            var issuerSignedEntries: [(CBORValue, CBORValue)] = [(.text("issuerAuth"), issuerAuth)]
+            if let nameSpaces { issuerSignedEntries.insert((.text("nameSpaces"), nameSpaces), at: 0) }
+            return Base64URL.encode(CBOREncoder.encode(.map(issuerSignedEntries)))
+        }
+
+        let validDigest = Data(repeating: 0xAB, count: 32)
+        let validDigests: CBORValue = .map([(.text("org.iso.18013.5.1"), .map([(.unsigned(0), .bytes(validDigest))]))])
+
+        let cases = [
+            try build(valueDigests: .map([]), nameSpaces: nil),
+            try build(valueDigests: .map([(.text("org.iso.18013.5.1"), .map([]))]), nameSpaces: nil),
+            try build(valueDigests: validDigests, nameSpaces: .map([])),
+            try build(valueDigests: validDigests, nameSpaces: .map([(.text("org.iso.18013.5.1"), .array([]))])),
+        ]
+        for encoded in cases {
+            await #expect(throws: WalletError.self) {
+                _ = try await MdocVerifier.verify(
+                    encoded, issuer: URL(string: "https://issuer.example.com")!,
+                    expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
+                    trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                    requiresX509IssuerTrust: true, now: Self.now)
+            }
+        }
+    }
+
+    @Test func statusListCWTAndMdocJWTFallbackHandleFloatingPointDatesAndOptionalClaims() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let issuer = URL(string: "https://issuer.example.com")!
+        let listURI = URL(string: "https://issuer.example.com/status/1")!
+        let compressed = Data([0x78, 0x9C, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]) // zlib([0x00])
+
+        // 1. CWT with floating-point NumericDate iat/nbf/exp
+        let nowSec = Self.now.timeIntervalSince1970
+        let cwtClaims: CBORValue = .map([
+            (.int(2), .text(listURI.absoluteString)),
+            (.int(6), .double(nowSec - 10.5)),
+            (.int(5), .double(nowSec - 10.5)),
+            (.int(4), .double(nowSec + 3600.25)),
+            (.int(65533), .map([(.text("bits"), .int(1)), (.text("lst"), .bytes(compressed))])),
+        ])
+        let cwt = try COSE.makeSign1(
+            protectedHeaders: [
+                (.int(COSE.headerAlg), .int(COSE.algES256)),
+                (.int(16), .text("application/statuslist+cwt")),
+            ],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(leafDER), .bytes(caDER)]))],
+            payload: CBOREncoder.encode(cwtClaims),
+            sign: { try leafKey.signature(for: $0).rawRepresentation })
+        let verifiedCWT = try await StatusListTokenVerifier.verifyCWT(
+            data: CBOREncoder.encode(.tagged(61, cwt)),
+            uri: listURI, issuer: issuer, vct: "org.iso.18013.5.1.mDL",
+            trust: StaticMdocTrustSource(roots: [rootDER]), now: Self.now)
+        #expect(verifiedCWT.bits == 1)
+
+        // 2. mdoc JWT fallback without optional iss/exp succeeds with allowOptionalIssAndExp: true
+        let jwtHeader: [String: Any] = [
+            "alg": "ES256",
+            "typ": "statuslist+jwt",
+            "x5c": [leafDER.base64EncodedString(), caDER.base64EncodedString()],
+        ]
+        let jwtPayload: [String: Any] = [
+            "sub": listURI.absoluteString,
+            "iat": Int(nowSec - 10),
+            "status_list": ["bits": 1, "lst": Base64URL.encode(compressed)],
+        ]
+        let headerB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: jwtHeader))
+        let payloadB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: jwtPayload))
+        let signingInput = "\(headerB64).\(payloadB64)"
+        let sig = try leafKey.signature(for: Data(signingInput.utf8)).rawRepresentation
+        let jwt = "\(signingInput).\(Base64URL.encode(sig))"
+
+        let verifiedMdocJWT = try await StatusListTokenVerifier.verify(
+            token: jwt, uri: listURI, issuer: issuer, vct: "org.iso.18013.5.1.mDL",
+            trust: StaticMdocTrustSource(roots: [rootDER]), http: WalletHTTP(), now: Self.now,
+            requireCertificateTrust: true, allowOptionalIssAndExp: true)
+        #expect(verifiedMdocJWT.bits == 1)
+
+        // Default SD-JWT policy still rejects missing iss/exp
+        await #expect(throws: CredentialStatusUnknownReason.self) {
+            _ = try await StatusListTokenVerifier.verify(
+                token: jwt, uri: listURI, issuer: issuer, vct: "urn:eudi:pid:1",
+                trust: StaticMdocTrustSource(roots: [rootDER]), http: WalletHTTP(), now: Self.now)
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

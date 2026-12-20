@@ -534,12 +534,23 @@ nonisolated enum COSE {
     }
 
     /// Converts an EC2 P-256 `COSE_Key` map (`1: 2, -1: 1, -2: x, -3: y`) to `PublicJWK`.
+    /// Rejects keys whose optional `alg` (3) or `key_ops` (4) parameters are incompatible with
+    /// ES256 signature verification.
     static func publicJWK(from coseKey: CBORValue) -> PublicJWK? {
         guard coseKey[1]?.intValue == 2,
               coseKey[-1]?.intValue == 1,
               let x = coseKey[-2]?.bytesValue, x.count == 32,
               let y = coseKey[-3]?.bytesValue, y.count == 32
         else { return nil }
+        if let alg = coseKey[3] {
+            guard alg.intValue == Int64(COSE.algES256) else { return nil }
+        }
+        if let keyOpsRaw = coseKey[4] {
+            guard let ops = keyOpsRaw.arrayValue, !ops.isEmpty,
+                  ops.allSatisfy({ $0.intValue != nil || $0.textValue != nil }),
+                  ops.contains(where: { $0.intValue == 2 })
+            else { return nil }
+        }
         return PublicJWK(x: x, y: y)
     }
 }

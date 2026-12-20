@@ -110,14 +110,17 @@ nonisolated enum MdocVerifier {
         }
 
         // Validate valueDigests structure independently of whether nameSpaces items are supplied.
+        // ISO/IEC 18013-5 §9.1.2.4: ValueDigests and DigestIDs require one-or-more entries.
         guard let valueDigests = mso["valueDigests"],
-              let valueDigestsEntries = valueDigests.mapEntries
+              let valueDigestsEntries = valueDigests.mapEntries,
+              !valueDigestsEntries.isEmpty
         else {
             throw WalletError.invalidCredential("The mdoc MSO is missing or has malformed valueDigests.")
         }
         for (nsKey, digestMapVal) in valueDigestsEntries {
             guard nsKey.textValue != nil,
-                  let digestEntries = digestMapVal.mapEntries
+                  let digestEntries = digestMapVal.mapEntries,
+                  !digestEntries.isEmpty
             else {
                 throw WalletError.invalidCredential("Malformed namespace entry in mdoc MSO valueDigests.")
             }
@@ -134,7 +137,9 @@ nonisolated enum MdocVerifier {
         var jsonNamespaces: [String: [String: Any]] = [:]
 
         if let rawNamespaces = issuerSigned["nameSpaces"] {
-            guard let namespaces = rawNamespaces.mapEntries else {
+            // ISO/IEC 18013-5 §8.3.2.1.2.2: nameSpaces is optional, but when present both
+            // IssuerNameSpaces and each namespace's IssuerSignedItemBytes list must be non-empty.
+            guard let namespaces = rawNamespaces.mapEntries, !namespaces.isEmpty else {
                 throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
             }
             // Pre-scan element identifiers across namespaces so duplicated identifiers are
@@ -142,7 +147,10 @@ nonisolated enum MdocVerifier {
             var verifiedItems: [(nsName: String, elementID: String, elementValue: CBORValue)] = []
             var elementNamespaceCounts: [String: Int] = [:]
             for (nsKey, itemsValue) in namespaces {
-                guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else {
+                guard let nsName = nsKey.textValue,
+                      let items = itemsValue.arrayValue,
+                      !items.isEmpty
+                else {
                     throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
                 }
                 guard let nsDigests = valueDigests[nsName] else {

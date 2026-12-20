@@ -101,7 +101,8 @@ nonisolated final class CredentialStatusChecker: Sendable {
                 if let trimmed, trimmed.split(separator: ".").count == 3 {
                     return .success(try await StatusListTokenVerifier.verify(
                         token: trimmed, uri: key.uri, issuer: key.issuer, vct: key.vct,
-                        trust: trust, http: http, now: now(), requireCertificateTrust: true))
+                        trust: trust, http: http, now: now(),
+                        requireCertificateTrust: true, allowOptionalIssAndExp: true))
                 }
                 return .success(try await StatusListTokenVerifier.verifyCWT(
                     data: rawData, uri: key.uri, issuer: key.issuer, vct: key.vct,

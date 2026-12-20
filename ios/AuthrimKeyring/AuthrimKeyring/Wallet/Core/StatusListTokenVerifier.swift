@@ -25,7 +25,8 @@ nonisolated enum StatusListTokenVerifier {
     static func verify(
         token: String, uri: URL, issuer: URL, vct: String,
         trust: (any IssuerCertificateTrustSource)?, http: WalletHTTP, now: Date,
-        requireCertificateTrust: Bool = false
+        requireCertificateTrust: Bool = false,
+        allowOptionalIssAndExp: Bool = false
     ) async throws -> VerifiedStatusList {
         guard let parts = JWS.parse(token) else { throw invalid("the token is not a JWT") }
         guard (parts.header["alg"] as? String) == "ES256" else { throw invalid("the token is not signed with ES256") }
@@ -34,10 +35,24 @@ nonisolated enum StatusListTokenVerifier {
 
         let claims = parts.payload
         guard (claims["sub"] as? String) == uri.absoluteString else { throw invalid("sub is not the list address") }
-        guard (claims["iss"] as? String) == issuer.absoluteString else { throw invalid("iss is not the credential's issuer") }
-        guard let iat = number(claims["iat"]), let exp = number(claims["exp"]) else { throw invalid("iat or exp is missing") }
+        if allowOptionalIssAndExp {
+            if let rawIss = claims["iss"] {
+                guard (rawIss as? String) == issuer.absoluteString else { throw invalid("iss is not the credential's issuer") }
+            }
+        } else {
+            guard (claims["iss"] as? String) == issuer.absoluteString else { throw invalid("iss is not the credential's issuer") }
+        }
+        guard let iat = number(claims["iat"]) else { throw invalid("iat or exp is missing") }
         let issuedAt = Date(timeIntervalSince1970: iat)
-        let expiresAt = Date(timeIntervalSince1970: exp)
+        let expiresAt: Date
+        if let rawExp = claims["exp"] {
+            guard let exp = number(rawExp) else { throw invalid("iat or exp is missing") }
+            expiresAt = Date(timeIntervalSince1970: exp)
+        } else if allowOptionalIssAndExp {
+            expiresAt = issuedAt.addingTimeInterval(maxTTL)
+        } else {
+            throw invalid("iat or exp is missing")
+        }
         guard issuedAt <= now.addingTimeInterval(clockSkew) else { throw invalid("iat is in the future") }
         guard expiresAt > now, expiresAt > issuedAt else { throw invalid("the token has expired") }
         if let raw = claims["nbf"] {
@@ -164,28 +179,28 @@ nonisolated enum StatusListTokenVerifier {
         guard claims[2]?.textValue == uri.absoluteString else {
             throw invalid("CWT status list sub is not the list address")
         }
-        guard let iatSec = claims[6]?.intValue else {
+        guard let iatRaw = claims[6], let iatSec = cborNumericDate(iatRaw) else {
             throw invalid("CWT status list is missing iat")
         }
-        let issuedAt = Date(timeIntervalSince1970: TimeInterval(iatSec))
+        let issuedAt = Date(timeIntervalSince1970: iatSec)
         guard issuedAt <= now.addingTimeInterval(clockSkew) else {
             throw invalid("CWT status list iat is in the future")
         }
         if let rawNbf = claims[5] {
-            guard let nbfSec = rawNbf.intValue else {
+            guard let nbfSec = cborNumericDate(rawNbf) else {
                 throw invalid("CWT status list nbf is malformed")
             }
-            let notBefore = Date(timeIntervalSince1970: TimeInterval(nbfSec))
+            let notBefore = Date(timeIntervalSince1970: nbfSec)
             guard notBefore <= now.addingTimeInterval(clockSkew) else {
                 throw invalid("CWT status list is not yet valid")
             }
         }
         let expiresAt: Date
         if let rawExp = claims[4] {
-            guard let expSec = rawExp.intValue else {
+            guard let expSec = cborNumericDate(rawExp) else {
                 throw invalid("CWT status list exp is malformed")
             }
-            expiresAt = Date(timeIntervalSince1970: TimeInterval(expSec))
+            expiresAt = Date(timeIntervalSince1970: expSec)
         } else {
             expiresAt = issuedAt.addingTimeInterval(maxTTL)
         }
@@ -221,6 +236,21 @@ nonisolated enum StatusListTokenVerifier {
     }
 
     private static func invalid(_ text: String) -> CredentialStatusUnknownReason { .invalidList(text) }
+
+    private static func cborNumericDate(_ value: CBORValue) -> TimeInterval? {
+        switch value {
+        case .unsigned(let u):
+            let double = Double(u)
+            return double.isFinite ? double : nil
+        case .negative(let n):
+            let double = Double(n)
+            return double.isFinite ? double : nil
+        case .double(let double):
+            return double.isFinite ? double : nil
+        default:
+            return nil
+        }
+    }
 
     private static func number(_ value: Any?) -> TimeInterval? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }

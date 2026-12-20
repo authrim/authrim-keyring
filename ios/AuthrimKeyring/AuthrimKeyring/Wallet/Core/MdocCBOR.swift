@@ -51,7 +51,9 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case .tag(let t, let b): hasher.combine(6); hasher.combine(t); hasher.combine(b)
         case .bool(let b): hasher.combine(7); hasher.combine(b)
         case .null: hasher.combine(8)
-        case .double(let d): hasher.combine(9); hasher.combine(d)
+        case .double(let d):
+            hasher.combine(9)
+            hasher.combine(d.isNaN ? UInt64.max : (d == 0 ? 0 : d.bitPattern))
         }
     }
 
@@ -83,7 +85,7 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case (.tag(let t1, let v1), .tag(let t2, let v2)): return t1 == t2 && v1 == v2
         case (.bool(let a), .bool(let b)): return a == b
         case (.null, .null): return true
-        case (.double(let a), .double(let b)): return a == b
+        case (.double(let a), .double(let b)): return (a.isNaN && b.isNaN) || a == b
         default: return false
         }
     }

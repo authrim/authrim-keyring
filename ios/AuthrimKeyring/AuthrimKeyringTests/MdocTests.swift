@@ -1015,6 +1015,24 @@ struct MdocTests {
                 requiresX509IssuerTrust: true, now: Self.now)
         }
     }
+
+    @Test func mdocDateParserRejectsMalformedRFC3339Timestamps() {
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00Z") != nil)
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00.123Z") != nil)
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T09:00:00+09:00") != nil)
+        // Invalid calendar date (Feb 30) and trailing garbage must be rejected
+        #expect(MdocVerifier.parseISO8601Date("2027-02-30T00:00:00Z") == nil)
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T00:00:00Zabc") == nil)
+        #expect(MdocVerifier.parseISO8601Date("2027-01-01T25:00:00Z") == nil)
+    }
+
+    @Test func cborRejectsDuplicateNaNMapKeys() {
+        // { NaN (f16 0xf97e00): 1, NaN (f16 0xf97e00): 2 } -> duplicate key
+        let dupNaN = Data([0xa2, 0xf9, 0x7e, 0x00, 0x01, 0xf9, 0x7e, 0x00, 0x02])
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(dupNaN)
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

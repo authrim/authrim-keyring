@@ -2,22 +2,49 @@ import CryptoKit
 import Foundation
 import UIKit
 
+private final class CachedPictureImages: NSObject {
+    let images: [String: UIImage]
+    init(_ images: [String: UIImage]) { self.images = images }
+}
+
+private enum PictureImageCache {
+    static let shared: NSCache<NSString, CachedPictureImages> = {
+        let cache = NSCache<NSString, CachedPictureImages>()
+        cache.countLimit = 32
+        return cache
+    }()
+}
+
 extension StoredCredential {
     var isExpired: Bool {
         guard let expiresAt else { return false }
         return expiresAt <= .now
     }
 
+    private var hasPotentialImageClaim: Bool {
+        claims.keys.contains { key in
+            key == "picture" || key == "portrait"
+                || key.hasSuffix(".picture") || key.hasSuffix(".portrait")
+        }
+    }
+
     /// Decodes `picture` and/or `portrait` claims (`data:image/<jpeg|png|webp>;base64,...`) in a
     /// single credential parse, keyed by the exact claim name (including namespace-qualified mdoc
     /// names such as `org.iso.18013.5.1.portrait`) that supplied each valid image.
+    /// Skips parsing when no image claim is present and caches decoded images per credential.
     var pictureImagesByClaimName: [String: UIImage] {
+        guard hasPotentialImageClaim else { return [:] }
+        let cacheKey = "\(id.uuidString):\(sdJwt.utf8.count):\(sdJwt.prefix(32)):\(sdJwt.suffix(32))" as NSString
+        if let cached = PictureImageCache.shared.object(forKey: cacheKey) {
+            return cached.images
+        }
         var result: [String: UIImage] = [:]
         for (name, dataURL) in fullImageClaimStrings() {
             if let image = Self.decodeImageDataURL(dataURL) {
                 result[name] = image
             }
         }
+        PictureImageCache.shared.setObject(CachedPictureImages(result), forKey: cacheKey)
         return result
     }
 

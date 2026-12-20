@@ -85,12 +85,13 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 issuerCertificateTrustSource?.supportsMdoc(issuer: issuer, docType: docType) == true
             })
         // A configured ecosystem certificate policy applies to its issuer and credential type
-        // regardless of the untrusted QR wrapper. HAIP links additionally require a policy for
-        // every supported configuration before the one-time code is redeemed.
+        // regardless of the untrusted QR wrapper. Every retained mso_mdoc configuration always
+        // requires certificate trust preparation before redeeming a one-time code.
         let x509ConfigurationIDs = Set(verified.configurations.compactMap { configuration in
-            let supported = configuration.format == MdocVerifier.formatIdentifier
-                ? (issuerCertificateTrustSource?.supportsMdoc(issuer: verified.issuer, docType: configuration.vct) == true)
-                : (issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true)
+            if configuration.format == MdocVerifier.formatIdentifier {
+                return configuration.id
+            }
+            let supported = issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true
             return supported ? configuration.id : nil
         })
         if isHAIPOffer {
@@ -98,11 +99,18 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
                 throw WalletError.unsupportedIssuerCertificateTrust
             }
         }
+        if verified.configurations.contains(where: { $0.format == MdocVerifier.formatIdentifier }),
+           issuerCertificateTrustSource == nil {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
         // Check that a configured ecosystem list is independently trusted and still fresh before
         // presenting a one-time-code offer. Recheck at issuance in case it expires meanwhile.
         if let issuerCertificateTrustSource {
             for configuration in verified.configurations where x509ConfigurationIDs.contains(configuration.id) {
                 if configuration.format == MdocVerifier.formatIdentifier {
+                    guard issuerCertificateTrustSource.supportsMdoc(issuer: verified.issuer, docType: configuration.vct) else {
+                        throw WalletError.unsupportedIssuerCertificateTrust
+                    }
                     try await issuerCertificateTrustSource.prepareMdoc(issuer: verified.issuer, docType: configuration.vct)
                 } else {
                     try await issuerCertificateTrustSource.prepare(issuer: verified.issuer, vct: configuration.vct)

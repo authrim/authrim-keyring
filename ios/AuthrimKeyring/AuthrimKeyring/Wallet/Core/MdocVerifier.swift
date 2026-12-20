@@ -383,11 +383,64 @@ nonisolated enum MdocVerifier {
     }
 
     static func parseISO8601Date(_ text: String) -> Date? {
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFractional.date(from: text) { return d }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: text)
+        // Strict RFC 3339 date-time: YYYY-MM-DD(T|t)HH:MM:SS(.frac)?(Z|z|[+-]HH:MM)
+        let pattern = #"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+        else { return nil }
+
+        func capture(_ idx: Int) -> String? {
+            let range = match.range(at: idx)
+            guard range.location != NSNotFound, let swiftRange = Range(range, in: text) else { return nil }
+            return String(text[swiftRange])
+        }
+
+        guard let yearStr = capture(1), let year = Int(yearStr), year >= 1,
+              let monthStr = capture(2), let month = Int(monthStr), (1...12).contains(month),
+              let dayStr = capture(3), let day = Int(dayStr), (1...31).contains(day),
+              let hourStr = capture(4), let hour = Int(hourStr), (0...23).contains(hour),
+              let minuteStr = capture(5), let minute = Int(minuteStr), (0...59).contains(minute),
+              let secondStr = capture(6), let second = Int(secondStr), (0...59).contains(second)
+        else { return nil }
+
+        var tzOffsetSeconds = 0
+        if capture(8) == nil {
+            guard let sign = capture(9),
+                  let tzHourStr = capture(10), let tzHour = Int(tzHourStr), (0...23).contains(tzHour),
+                  let tzMinStr = capture(11), let tzMin = Int(tzMinStr), (0...59).contains(tzMin)
+            else { return nil }
+            let magnitude = tzHour * 3600 + tzMin * 60
+            tzOffsetSeconds = sign == "+" ? magnitude : -magnitude
+        }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var comps = DateComponents()
+        comps.calendar = calendar
+        comps.timeZone = calendar.timeZone
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = second
+        guard comps.isValidDate(in: calendar),
+              let baseDate = calendar.date(from: comps)
+        else { return nil }
+        let check = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: baseDate)
+        guard check.year == year, check.month == month, check.day == day,
+              check.hour == hour, check.minute == minute, check.second == second
+        else { return nil }
+
+        var fractionalSeconds: TimeInterval = 0
+        if let fracStr = capture(7) {
+            let trimmed = String(fracStr.prefix(9))
+            if let fracVal = Double("0." + trimmed), fracVal.isFinite {
+                fractionalSeconds = fracVal
+            } else {
+                return nil
+            }
+        }
+        return baseDate.addingTimeInterval(fractionalSeconds - TimeInterval(tzOffsetSeconds))
     }
 }

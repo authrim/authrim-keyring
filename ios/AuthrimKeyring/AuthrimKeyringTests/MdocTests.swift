@@ -824,6 +824,52 @@ struct MdocTests {
                 trust: StaticMdocTrustSource(roots: [rootDER]), http: WalletHTTP(), now: Self.now)
         }
     }
+
+    @Test func cborRejectsNestedIndefiniteStringChunks() throws {
+        // Valid indefinite bstr with definite chunk
+        #expect(try CBORDecoder.decode(Data([0x5f, 0x41, 0xaa, 0xff])) == .bytes(Data([0xaa])))
+        // Nested indefinite bstr chunk -> rejected (RFC 8949 §3.2.3)
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(Data([0x5f, 0x5f, 0x41, 0xaa, 0xff, 0xff]))
+        }
+        // Valid indefinite tstr with definite chunk
+        #expect(try CBORDecoder.decode(Data([0x7f, 0x61, 0x61, 0xff])) == .text("a"))
+        // Nested indefinite tstr chunk -> rejected (RFC 8949 §3.2.3)
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(Data([0x7f, 0x7f, 0x61, 0x61, 0xff, 0xff]))
+        }
+    }
+
+    @Test func mdocDocTypeRequiresExactUTF8Match() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let nfc = "org.example.caf\u{00E9}"
+        let nfd = "org.example.cafe\u{0301}"
+        #expect(nfc == nfd) // Swift canonical equivalence
+        #expect(!nfc.utf8.elementsEqual(nfd.utf8))
+
+        let encoded = try Self.makeIssuerSigned(
+            docType: nfd,
+            namespace: "org.example.ns",
+            elements: [("family_name", .text("Yamada"))],
+            deviceJWK: deviceJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                encoded, issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: nfc, holderKey: deviceJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true, now: Self.now)
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

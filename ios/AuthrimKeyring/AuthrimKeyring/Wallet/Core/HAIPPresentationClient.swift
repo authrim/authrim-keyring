@@ -634,8 +634,10 @@ nonisolated enum HAIPPresentationRequestValidator {
                 }
                 let intentToRetain: Bool?
                 if let rawRetain = item["intent_to_retain"] {
-                    guard let flag = rawRetain as? Bool else { throw invalid }
-                    intentToRetain = flag
+                    guard let num = rawRetain as? NSNumber,
+                          CFGetTypeID(num) == CFBooleanGetTypeID()
+                    else { throw invalid }
+                    intentToRetain = num.boolValue
                 } else {
                     intentToRetain = nil
                 }

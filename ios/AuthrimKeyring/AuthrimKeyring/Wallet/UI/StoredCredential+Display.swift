@@ -23,7 +23,10 @@ extension StoredCredential {
 
     /// Primary decoded `picture` or `portrait` image for card display.
     var pictureImage: UIImage? {
-        let images = pictureImagesByClaimName
+        primaryPictureImage(in: pictureImagesByClaimName)
+    }
+
+    func primaryPictureImage(in images: [String: UIImage]) -> UIImage? {
         if let direct = images["picture"] ?? images["portrait"] { return direct }
         return images.keys.sorted().first.flatMap { images[$0] }
     }

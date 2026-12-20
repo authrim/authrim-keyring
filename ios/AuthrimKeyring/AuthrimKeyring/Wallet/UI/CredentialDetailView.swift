@@ -10,10 +10,14 @@ struct CredentialDetailView: View {
     var body: some View {
         // The stored copy, so a confirmation made here shows at once.
         let credential = wallet.credentials.first { $0.id == self.credential.id } ?? self.credential
+        let pictures = credential.pictureImagesByClaimName
         Form {
             // The card itself first, to show to someone in person.
             Section {
-                CredentialFaceView(credential: credential, trust: wallet.trust(for: credential.issuer))
+                CredentialFaceView(
+                    credential: credential,
+                    trust: wallet.trust(for: credential.issuer),
+                    resolvedPictures: pictures)
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
@@ -43,7 +47,6 @@ struct CredentialDetailView: View {
                 LabeledContent("Type", value: credential.vct)
             }
             Section("Claims") {
-                let pictures = credential.pictureImagesByClaimName
                 if credential.claims.isEmpty {
                     Text("No claims").foregroundStyle(.secondary)
                 }

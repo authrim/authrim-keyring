@@ -294,7 +294,11 @@ nonisolated struct CBORDecoder {
                 var combined = Data()
                 while true {
                     guard offset < bytes.count else { throw CBORError.unexpectedEndOfData }
-                    if bytes[offset] == 0xff { offset += 1; break }
+                    let chunkInitial = bytes[offset]
+                    if chunkInitial == 0xff { offset += 1; break }
+                    guard (chunkInitial >> 5) == 2, (chunkInitial & 0x1f) != 31 else {
+                        throw CBORError.invalidStructure("Indefinite bstr chunks must be definite-length bstr")
+                    }
                     guard case .bytes(let chunk) = try readValue(depth: depth + 1) else {
                         throw CBORError.invalidStructure("Non-bytes chunk in indefinite bstr")
                     }
@@ -310,7 +314,11 @@ nonisolated struct CBORDecoder {
                 var combined = ""
                 while true {
                     guard offset < bytes.count else { throw CBORError.unexpectedEndOfData }
-                    if bytes[offset] == 0xff { offset += 1; break }
+                    let chunkInitial = bytes[offset]
+                    if chunkInitial == 0xff { offset += 1; break }
+                    guard (chunkInitial >> 5) == 3, (chunkInitial & 0x1f) != 31 else {
+                        throw CBORError.invalidStructure("Indefinite tstr chunks must be definite-length tstr")
+                    }
                     guard case .text(let chunk) = try readValue(depth: depth + 1) else {
                         throw CBORError.invalidStructure("Non-text chunk in indefinite tstr")
                     }

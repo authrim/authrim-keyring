@@ -74,7 +74,9 @@ nonisolated enum MdocVerifier {
         guard mso["digestAlgorithm"]?.textValue == "SHA-256" else {
             throw WalletError.invalidCredential("Unsupported mdoc digest algorithm.")
         }
-        guard mso["docType"]?.textValue == expectedDocType else {
+        guard let msoDocType = mso["docType"]?.textValue,
+              msoDocType.utf8.elementsEqual(expectedDocType.utf8)
+        else {
             throw WalletError.invalidCredential("The mdoc docType does not match the requested credential.")
         }
 

@@ -4,6 +4,7 @@ import SwiftUI
 struct CredentialFaceView: View {
     let credential: StoredCredential
     let trust: IssuerTrust
+    var resolvedPictures: [String: UIImage]? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -75,10 +76,13 @@ struct CredentialFaceView: View {
                 }
             }
             Spacer(minLength: 0)
+            let pictures = resolvedPictures ?? credential.pictureImagesByClaimName
+            let claims = otherClaims(excludingPictures: pictures)
+            let picture = credential.primaryPictureImage(in: pictures)
             HStack(alignment: .bottom, spacing: 14) {
-                if !otherClaims.isEmpty {
+                if !claims.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(otherClaims) { claim in
+                        ForEach(claims) { claim in
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(claim.direction.isolate(claim.label))
                                     .font(.caption)
@@ -90,7 +94,7 @@ struct CredentialFaceView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let picture = credential.pictureImage {
+                if let picture {
                     Image(uiImage: picture)
                         .resizable()
                         .scaledToFill()
@@ -166,7 +170,7 @@ struct CredentialFaceView: View {
     }
 
     /// The claims below the name; the full list is further down the screen.
-    private var otherClaims: [CredentialDisplayClaim] {
+    private func otherClaims(excludingPictures pictures: [String: UIImage]) -> [CredentialDisplayClaim] {
         let stored = credential.credentialDisplay?.claimDisplays ?? credential.sortedClaims.map {
             CredentialDisplayClaim(id: "raw:" + $0.name, label: $0.name, value: $0.value,
                                    description: nil, direction: .auto)
@@ -176,7 +180,6 @@ struct CredentialFaceView: View {
                 id: $0.id, label: $0.label, value: credential.displayValue(claimID: $0.id, value: $0.value),
                 description: $0.description, direction: $0.direction)
         }
-        let pictures = credential.pictureImagesByClaimName
         rows.removeAll { credential.pictureImage(forRowID: $0.id, label: $0.label, in: pictures) != nil }
         if credential.isIdentityCredential {
             // The name leads the card; its parts are not repeated below it.

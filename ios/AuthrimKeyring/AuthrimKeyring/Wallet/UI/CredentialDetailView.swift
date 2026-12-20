@@ -65,7 +65,9 @@ struct CredentialDetailView: View {
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
                             }
-                        } else if StoredCredential.isEncodedImageDataURL(claim.value) {
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) ||
+                            (isLoadingPictures && credential.isPotentialImageRow(
+                                rowID: claim.id, isMetadataDisplayRow: true)) {
                             LabeledContent(claim.direction.isolate(claim.label)) {
                                 if isLoadingPictures {
                                     ProgressView()
@@ -102,7 +104,9 @@ struct CredentialDetailView: View {
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
                             }
-                        } else if StoredCredential.isEncodedImageDataURL(claim.value) {
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) ||
+                            (isLoadingPictures && credential.isPotentialImageRow(
+                                rowID: "raw:" + claim.name, isMetadataDisplayRow: false)) {
                             LabeledContent(claim.name) {
                                 if isLoadingPictures {
                                     ProgressView()

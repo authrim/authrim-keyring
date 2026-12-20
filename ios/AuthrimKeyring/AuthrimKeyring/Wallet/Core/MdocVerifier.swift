@@ -53,8 +53,10 @@ nonisolated enum MdocVerifier {
         }
         let trustedRoots = try await trustSource.trustedRootsForMdoc(
             for: issuerAuth.x5chain, issuer: issuer, docType: expectedDocType)
+        let requireMDLEKU = expectedDocType == "org.iso.18013.5.1.mDL"
         let signingKey = try trustedDocumentSignerKey(
-            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: now)
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots,
+            requireMDLEKU: requireMDLEKU, now: now)
 
         guard COSE.verifyES256(issuerAuth, key: signingKey) else {
             throw WalletError.invalidCredential("The mdoc issuerAuth signature is invalid.")
@@ -110,9 +112,11 @@ nonisolated enum MdocVerifier {
         // ISO/IEC 18013-5 §9.3.1: the Document Signer certificate must be valid at MSO signing time
         // and must not expire before the MSO's validUntil boundary.
         _ = try trustedDocumentSignerKey(
-            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: signedAt)
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots,
+            requireMDLEKU: requireMDLEKU, now: signedAt)
         _ = try trustedDocumentSignerKey(
-            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: validUntil)
+            chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots,
+            requireMDLEKU: requireMDLEKU, now: validUntil)
 
         // Holder key binding: MSO deviceKeyInfo.deviceKey must match our Secure Enclave holder key
         guard let deviceKeyRaw = mso["deviceKeyInfo"]?["deviceKey"],
@@ -247,12 +251,18 @@ nonisolated enum MdocVerifier {
     // MARK: - X.509 Document Signer Trust
 
     static func trustedDocumentSignerKey(
-        chainDER: [Data], trustedRootDER: [Data], now: Date
+        chainDER: [Data], trustedRootDER: [Data], requireMDLEKU: Bool = false, now: Date
     ) throws -> P256.Signing.PublicKey {
         guard (1...8).contains(chainDER.count), !trustedRootDER.isEmpty,
               !chainDER.contains(where: trustedRootDER.contains)
         else {
             throw WalletError.invalidCredential("The mdoc issuer certificate has no independent trust anchor.")
+        }
+        guard IssuerCertificateNames.satisfiesMdocDocumentSignerProfile(
+            chainDER[0], requireMDLEKU: requireMDLEKU)
+        else {
+            throw WalletError.invalidCredential(
+                "The mdoc Document Signer certificate does not satisfy the required certificate profile.")
         }
         let chain = chainDER.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
         let roots = trustedRootDER.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }

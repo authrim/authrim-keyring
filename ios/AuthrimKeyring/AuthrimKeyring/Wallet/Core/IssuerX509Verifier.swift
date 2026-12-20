@@ -181,6 +181,92 @@ nonisolated enum IssuerCertificateNames {
         return seenSAN && matched
     }
 
+    /// Validates that an mdoc leaf certificate is an end-entity signing certificate (non-CA,
+    /// `digitalSignature` KeyUsage) and, when `requireMDLEKU` is true (ISO/IEC 18013-5 mDL),
+    /// carries the Document Signer Extended Key Usage OID `1.0.18013.5.1.2`.
+    static func satisfiesMdocDocumentSignerProfile(_ certificateDER: Data, requireMDLEKU: Bool) -> Bool {
+        let bytes = Array(certificateDER)
+        var document = DERReader(bytes)
+        guard let certificate = document.read(tag: 0x30), document.isAtEnd else { return false }
+        var outer = DERReader(bytes, within: certificate)
+        guard let tbs = outer.read(tag: 0x30), outer.read(tag: 0x30) != nil,
+              outer.read(tag: 0x03) != nil, outer.isAtEnd else { return false }
+        var fields = DERReader(bytes, within: tbs)
+        if fields.nextTag == 0xA0 { guard fields.read(tag: 0xA0) != nil else { return false } }
+        for tag: UInt8 in [0x02, 0x30, 0x30, 0x30, 0x30, 0x30] {
+            guard fields.read(tag: tag) != nil else { return false }
+        }
+        var extensions: Range<Int>?
+        while !fields.isAtEnd {
+            guard let element = fields.read() else { return false }
+            switch element.tag {
+            case 0x81, 0x82: break
+            case 0xA3:
+                guard extensions == nil else { return false }
+                extensions = element.value
+            default: return false
+            }
+        }
+        guard let extensions else { return !requireMDLEKU }
+        var explicit = DERReader(bytes, within: extensions)
+        guard let sequence = explicit.read(tag: 0x30), explicit.isAtEnd else { return false }
+        var items = DERReader(bytes, within: sequence)
+        var seenBC = false
+        var seenKU = false
+        var seenEKU = false
+        var hasDigitalSignature = false
+        var hasMdlDS = false
+        // OID 1.0.18013.5.1.2 (ISO/IEC 18013-5 mDL Document Signer)
+        let mdlDocumentSignerOID: [UInt8] = [0x28, 0x81, 0x8C, 0x5D, 0x05, 0x01, 0x02]
+        while !items.isAtEnd {
+            guard let item = items.read(tag: 0x30) else { return false }
+            var ext = DERReader(bytes, within: item)
+            guard let oidRange = ext.read(tag: 0x06) else { return false }
+            if ext.nextTag == 0x01 { guard ext.read(tag: 0x01) != nil else { return false } }
+            guard let valRange = ext.read(tag: 0x04), ext.isAtEnd else { return false }
+            let oid = Array(bytes[oidRange])
+            if oid == [0x55, 0x1D, 0x13] { // BasicConstraints (2.5.29.19)
+                guard !seenBC else { return false }
+                seenBC = true
+                var bcWrap = DERReader(bytes, within: valRange)
+                guard let bcSeq = bcWrap.read(tag: 0x30), bcWrap.isAtEnd else { return false }
+                var bcFields = DERReader(bytes, within: bcSeq)
+                if bcFields.nextTag == 0x01 {
+                    guard let boolVal = bcFields.read(tag: 0x01), boolVal.count == 1 else { return false }
+                    if bytes[boolVal.lowerBound] != 0 { return false } // cA == true forbidden on leaf DS
+                }
+            } else if oid == [0x55, 0x1D, 0x0F] { // KeyUsage (2.5.29.15)
+                guard !seenKU else { return false }
+                seenKU = true
+                var kuWrap = DERReader(bytes, within: valRange)
+                guard let bits = kuWrap.read(tag: 0x03), kuWrap.isAtEnd, bits.count >= 2 else { return false }
+                let unusedBits = bytes[bits.lowerBound]
+                guard unusedBits <= 7 else { return false }
+                // Bit 0 (MSB of first payload byte) is digitalSignature
+                if (bytes[bits.lowerBound + 1] & 0x80) != 0 {
+                    hasDigitalSignature = true
+                }
+            } else if oid == [0x55, 0x1D, 0x25] { // ExtendedKeyUsage (2.5.29.37)
+                guard !seenEKU else { return false }
+                seenEKU = true
+                var ekuWrap = DERReader(bytes, within: valRange)
+                guard let ekuSeq = ekuWrap.read(tag: 0x30), ekuWrap.isAtEnd else { return false }
+                var ekuOIDs = DERReader(bytes, within: ekuSeq)
+                while !ekuOIDs.isAtEnd {
+                    guard let ekuOID = ekuOIDs.read(tag: 0x06) else { return false }
+                    if Array(bytes[ekuOID]) == mdlDocumentSignerOID {
+                        hasMdlDS = true
+                    }
+                }
+            }
+        }
+        if seenKU && !hasDigitalSignature { return false }
+        if requireMDLEKU {
+            return hasDigitalSignature && hasMdlDS
+        }
+        return true
+    }
+
     private static func matches(issuer: URL, namesDER bytes: [UInt8], range: Range<Int>, dnsOnly: Bool) -> Bool? {
         var encoded = DERReader(bytes, within: range)
         guard let names = encoded.read(tag: 0x30), encoded.isAtEnd else { return nil }

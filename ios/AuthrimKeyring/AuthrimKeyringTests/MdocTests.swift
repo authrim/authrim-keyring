@@ -38,11 +38,10 @@ struct MdocTests {
 
     @Test("Verifies issued mso_mdoc and builds selectively-disclosed DeviceResponse")
     func verifyAndPresentMdoc() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
+        let rootDER = pki.rootDER
+        let leafDER = pki.leafDER
+        let leafKey = pki.leafKey
         let holderPrivate = P256.Signing.PrivateKey()
         let holderJWK = try #require(PublicJWK(x963: holderPrivate.publicKey.x963Representation))
 
@@ -57,7 +56,7 @@ struct MdocTests {
             ],
             deviceJWK: holderJWK,
             issuerKey: leafKey,
-            certChainDER: [leafDER, caDER],
+            certChainDER: [leafDER],
             validFrom: Self.now.addingTimeInterval(-60),
             validUntil: Self.now.addingTimeInterval(3600))
 
@@ -322,7 +321,7 @@ struct MdocTests {
             (.text("digestAlgorithm"), .text("SHA-256")),
             (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(bigDigestID), .bytes(digest))]))])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
-            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("docType"), .text("eu.europa.ec.eudi.pid.1")),
             (.text("validityInfo"), .map([
                 (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
                 (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
@@ -342,7 +341,7 @@ struct MdocTests {
         let verified = try await MdocVerifier.verify(
             encoded,
             issuer: URL(string: "https://issuer.example.com")!,
-            expectedDocType: "org.iso.18013.5.1.mDL",
+            expectedDocType: "eu.europa.ec.eudi.pid.1",
             holderKey: deviceJWK,
             trustSource: StaticMdocTrustSource(roots: [rootDER]),
             requiresX509IssuerTrust: true,
@@ -434,7 +433,7 @@ struct MdocTests {
             (.text("digestAlgorithm"), .text("SHA-256")),
             (.text("valueDigests"), .map([(.text(ns), .map([(.unsigned(0), .bytes(digest))]))])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
-            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("docType"), .text("eu.europa.ec.eudi.pid.1")),
             (.text("validityInfo"), .map([
                 (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
                 (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
@@ -533,7 +532,7 @@ struct MdocTests {
                 (.text("org.iso.18013.5.1"), .map([(.unsigned(0), .bytes(Data(repeating: 0xAB, count: 32)))])),
             ])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
-            (.text("docType"), .text("org.iso.18013.5.1.mDL")),
+            (.text("docType"), .text("eu.europa.ec.eudi.pid.1")),
             (.text("validityInfo"), .map([
                 (.text("signed"), .tagged(0, .text(fmt.string(from: Self.now)))),
                 (.text("validFrom"), .tagged(0, .text(fmt.string(from: Self.now)))),
@@ -639,6 +638,7 @@ struct MdocTests {
         }
 
         // 15 bytes -> rejected
+        let pki = try Self.makeMDLConformingChain()
         let tooShort = try buildWithRandomLength(15)
         await #expect(throws: WalletError.self) {
             _ = try await MdocVerifier.verify(
@@ -647,12 +647,20 @@ struct MdocTests {
                 trustSource: StaticMdocTrustSource(roots: [rootDER]),
                 requiresX509IssuerTrust: true, now: Self.now)
         }
-        // 16 bytes -> accepted
-        let exactMin = try buildWithRandomLength(16)
+        // 16 bytes -> accepted with conforming mDL DS certificate
+        let exactMinMdl = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "org.iso.18013.5.1",
+            elements: [("family_name", .text("Yamada"))],
+            deviceJWK: deviceJWK,
+            issuerKey: pki.leafKey,
+            certChainDER: [pki.leafDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
         let verified = try await MdocVerifier.verify(
-            exactMin, issuer: URL(string: "https://issuer.example.com")!,
+            exactMinMdl, issuer: URL(string: "https://issuer.example.com")!,
             expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
-            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
             requiresX509IssuerTrust: true, now: Self.now)
         #expect(verified.claims["family_name"] == "Yamada")
     }
@@ -955,11 +963,7 @@ struct MdocTests {
     }
 
     @Test func mdocFormatsIntegerKeyedCBORMaps() async throws {
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let encoded = try Self.makeIssuerSigned(
@@ -967,14 +971,14 @@ struct MdocTests {
             namespace: "org.iso.18013.5.1",
             elements: [("structured", .map([(.int(1), .text("alpha")), (.int(-2), .unsigned(42))]))],
             deviceJWK: deviceJWK,
-            issuerKey: leafKey,
-            certChainDER: [leafDER, caDER],
+            issuerKey: pki.leafKey,
+            certChainDER: [pki.leafDER],
             validFrom: Self.now.addingTimeInterval(-60),
             validUntil: Self.now.addingTimeInterval(3600))
         let verified = try await MdocVerifier.verify(
             encoded, issuer: URL(string: "https://issuer.example.com")!,
             expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
-            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
             requiresX509IssuerTrust: true, now: Self.now)
         #expect(verified.claims["structured"] == "1: alpha, -2: 42")
     }
@@ -1173,11 +1177,7 @@ struct MdocTests {
 
         // 5. MdocVerifier.verify, CredentialDisplayMetadata.resolve, and MdocPresentation.select
         // all preserve both NFC and NFD elements in the same namespace end-to-end.
-        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
-        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
-        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
-        let leafKey = try P256.Signing.PrivateKey(
-            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let pki = try Self.makeMDLConformingChain()
         let holderKey = P256.Signing.PrivateKey()
         let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
         let dualBase64 = try Self.makeIssuerSigned(
@@ -1185,14 +1185,14 @@ struct MdocTests {
             namespace: "nsA",
             elements: [(nfc, .text("NFC-val")), (nfd, .text("NFD-val"))],
             deviceJWK: holderJWK,
-            issuerKey: leafKey,
-            certChainDER: [leafDER, caDER],
+            issuerKey: pki.leafKey,
+            certChainDER: [pki.leafDER],
             validFrom: Self.now.addingTimeInterval(-60),
             validUntil: Self.now.addingTimeInterval(3600))
         let dualVerified = try await MdocVerifier.verify(
             dualBase64, issuer: URL(string: "https://issuer.example.com")!,
             expectedDocType: "org.iso.18013.5.1.mDL", holderKey: holderJWK,
-            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            trustSource: StaticMdocTrustSource(roots: [pki.rootDER]),
             requiresX509IssuerTrust: true, now: Self.now)
         #expect(dualVerified.claims.count == 2)
         let dualSources = CredentialDisplayMetadata.claimSources([
@@ -1219,6 +1219,161 @@ struct MdocTests {
         #expect(Set(dualSelection.sharedClaims.map(\.id)).count == 2)
         #expect(dualSelection.sharedClaims[0].willBeRetained == true)
         #expect(dualSelection.sharedClaims[1].willBeRetained == false)
+    }
+
+    @Test func mdocRejectsOrdinaryLeafCertWithoutMdlEKU() async throws {
+        // AuthrimPKIFixture.leaf has no mDL Document Signer EKU (1.0.18013.5.1.2) -> must be rejected for mDL.
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let encoded = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "org.iso.18013.5.1",
+            elements: [("family_name", .text("Yamada"))],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        await #expect(throws: WalletError.self) {
+            _ = try await MdocVerifier.verify(
+                encoded, issuer: URL(string: "https://issuer.example.com")!,
+                expectedDocType: "org.iso.18013.5.1.mDL", holderKey: holderJWK,
+                trustSource: StaticMdocTrustSource(roots: [rootDER]),
+                requiresX509IssuerTrust: true, now: Self.now)
+        }
+    }
+
+    @Test func mdocPresentationDisambiguatesCollidingConsentLabels() throws {
+        // Namespaces `a` & `b` both have `name`; namespace `c` has literal `a.name`.
+        // Selecting `c`.`a.name` and `a`.`name` must succeed and produce distinct consent labels.
+        let pki = try Self.makeMDLConformingChain()
+        let makeItem: (UInt64, String, CBORValue) -> CBORValue = { digestID, elemID, val in
+            let item: CBORValue = .map([
+                (.text("digestID"), .unsigned(digestID)),
+                (.text("random"), .bytes(Data(repeating: 0x11, count: 16))),
+                (.text("elementIdentifier"), .text(elemID)),
+                (.text("elementValue"), val),
+            ])
+            return .tagged(24, .bytes(CBOREncoder.encode(item)))
+        }
+        let issuerAuth = try COSE.makeSign1(
+            protectedHeaders: [(.int(COSE.headerAlg), .int(COSE.algES256))],
+            unprotectedHeaders: [(.int(COSE.headerX5Chain), .array([.bytes(pki.leafDER)]))],
+            payload: CBOREncoder.encode(.tagged(24, .bytes(CBOREncoder.encode(.map([]))))),
+            sign: { try pki.leafKey.signature(for: $0).rawRepresentation })
+        let issuerSigned: CBORValue = .map([
+            (.text("nameSpaces"), .map([
+                (.text("a"), .array([makeItem(0, "name", .text("Alice"))])),
+                (.text("b"), .array([makeItem(0, "name", .text("Bob"))])),
+                (.text("c"), .array([makeItem(0, "a.name", .text("Literal"))])),
+            ])),
+            (.text("issuerAuth"), issuerAuth),
+        ])
+        let encoded = Base64URL.encode(CBOREncoder.encode(issuerSigned))
+        let selection = try #require(MdocPresentation.select(
+            from: encoded,
+            claims: [
+                DCQLClaimQuery(id: "c1", path: [.key("c"), .key("a.name")], allowedValuesJSON: nil, intentToRetain: true),
+                DCQLClaimQuery(id: "c2", path: [.key("a"), .key("name")], allowedValuesJSON: nil, intentToRetain: false),
+            ],
+            claimSets: nil))
+        #expect(selection.sharedClaims.count == 2)
+        #expect(selection.sharedClaims[0].label == "c / a.name")
+        #expect(selection.sharedClaims[0].willBeRetained == true)
+        #expect(selection.sharedClaims[1].label == "a / name")
+        #expect(selection.sharedClaims[1].willBeRetained == false)
+    }
+
+    // MARK: - Conforming ISO 18013-5 mDL PKI Builder
+
+    private static func makeMDLConformingChain() throws -> (rootDER: Data, leafDER: Data, leafKey: P256.Signing.PrivateKey) {
+        let rootKey = P256.Signing.PrivateKey()
+        let leafKey = P256.Signing.PrivateKey()
+
+        func derLen(_ count: Int) -> Data {
+            if count < 0x80 { return Data([UInt8(count)]) }
+            if count < 0x100 { return Data([0x81, UInt8(count)]) }
+            return Data([0x82, UInt8((count >> 8) & 0xFF), UInt8(count & 0xFF)])
+        }
+        func der(_ tag: UInt8, _ content: Data) -> Data {
+            var out = Data([tag])
+            out.append(derLen(content.count))
+            out.append(content)
+            return out
+        }
+        func derInt(_ bytes: [UInt8]) -> Data { der(0x02, Data(bytes)) }
+        func derOID(_ bytes: [UInt8]) -> Data { der(0x06, Data(bytes)) }
+        func derSeq(_ parts: [Data]) -> Data { der(0x30, parts.reduce(Data(), +)) }
+        func derSet(_ parts: [Data]) -> Data { der(0x31, parts.reduce(Data(), +)) }
+        func derBitString(_ content: Data) -> Data { der(0x03, Data([0x00]) + content) }
+        func derName(cn: String) -> Data {
+            derSeq([derSet([derSeq([derOID([0x55, 0x04, 0x03]), der(0x0C, Data(cn.utf8))])])])
+        }
+        func derSPKI(_ pub: P256.Signing.PublicKey) -> Data {
+            let alg = derSeq([
+                derOID([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]), // id-ecPublicKey
+                derOID([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]), // prime256v1
+            ])
+            return derSeq([alg, derBitString(pub.x963Representation)])
+        }
+        func derExt(oid: [UInt8], critical: Bool, value: Data) -> Data {
+            var parts = [derOID(oid)]
+            if critical { parts.append(der(0x01, Data([0xFF]))) }
+            parts.append(der(0x04, value))
+            return derSeq(parts)
+        }
+        func signCert(tbs: Data, signer: P256.Signing.PrivateKey) throws -> Data {
+            let sigAlg = derSeq([derOID([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02])]) // ecdsa-with-SHA256
+            let sigDER = try signer.signature(for: tbs).derRepresentation
+            return derSeq([tbs, sigAlg, derBitString(sigDER)])
+        }
+
+        let sigAlg = derSeq([derOID([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02])])
+        let validity = derSeq([
+            der(0x17, Data("250101000000Z".utf8)),
+            der(0x17, Data("300101000000Z".utf8)),
+        ])
+        let rootName = derName(cn: "Test IACA Root")
+        let leafName = derName(cn: "Test mDL DS")
+
+        let rootExts = der(0xA3, derSeq([
+            derExt(oid: [0x55, 0x1D, 0x13], critical: true, value: derSeq([der(0x01, Data([0xFF]))])), // BasicConstraints cA=true
+            derExt(oid: [0x55, 0x1D, 0x0F], critical: true, value: der(0x03, Data([0x01, 0x06]))), // keyCertSign + cRLSign
+        ]))
+        let rootTBS = derSeq([
+            der(0xA0, derInt([0x02])), // v3
+            derInt([0x01]),
+            sigAlg,
+            rootName,
+            validity,
+            rootName,
+            derSPKI(rootKey.publicKey),
+            rootExts,
+        ])
+        let rootDER = try signCert(tbs: rootTBS, signer: rootKey)
+
+        let leafExts = der(0xA3, derSeq([
+            derExt(oid: [0x55, 0x1D, 0x13], critical: true, value: derSeq([])), // BasicConstraints cA=false
+            derExt(oid: [0x55, 0x1D, 0x0F], critical: true, value: der(0x03, Data([0x07, 0x80]))), // digitalSignature
+            derExt(oid: [0x55, 0x1D, 0x25], critical: false, value: derSeq([derOID([0x28, 0x81, 0x8C, 0x5D, 0x05, 0x01, 0x02])])), // EKU 1.0.18013.5.1.2
+        ]))
+        let leafTBS = derSeq([
+            der(0xA0, derInt([0x02])), // v3
+            derInt([0x02]),
+            sigAlg,
+            rootName,
+            validity,
+            leafName,
+            derSPKI(leafKey.publicKey),
+            leafExts,
+        ])
+        let leafDER = try signCert(tbs: leafTBS, signer: rootKey)
+        return (rootDER, leafDER, leafKey)
     }
 }
 

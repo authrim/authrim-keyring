@@ -22,13 +22,31 @@ extension StoredCredential {
         return expiresAt <= .now
     }
 
+    nonisolated private static func isImageClaimKey(_ key: String) -> Bool {
+        key == "picture" || key == "portrait"
+            || key.hasSuffix(".picture") || key.hasSuffix(".portrait")
+            || key.hasPrefix("picture#") || key.hasPrefix("portrait#")
+            || key.contains(".picture#") || key.contains(".portrait#")
+    }
+
     nonisolated private var hasPotentialImageClaim: Bool {
-        claims.keys.contains { key in
-            key == "picture" || key == "portrait"
-                || key.hasSuffix(".picture") || key.hasSuffix(".portrait")
-                || key.hasPrefix("picture#") || key.hasPrefix("portrait#")
-                || key.contains(".picture#") || key.contains(".portrait#")
+        claims.keys.contains(where: Self.isImageClaimKey)
+    }
+
+    /// Returns true when the given UI row corresponds to a `portrait` or `picture` claim key
+    /// (used to render a loading placeholder while binary mdoc portraits decode asynchronously).
+    func isPotentialImageRow(rowID: String, isMetadataDisplayRow: Bool) -> Bool {
+        for key in claims.keys where Self.isImageClaimKey(key) {
+            if isMetadataDisplayRow {
+                let encoded = Base64URL.encode(Data(key.utf8))
+                if rowID == "n" + encoded || rowID == "raw:" + encoded {
+                    return true
+                }
+            } else if rowID == "raw:" + key {
+                return true
+            }
         }
+        return false
     }
 
     nonisolated static func isEncodedImageDataURL(_ text: String) -> Bool {

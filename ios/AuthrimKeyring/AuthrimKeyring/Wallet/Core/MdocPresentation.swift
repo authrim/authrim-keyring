@@ -88,9 +88,7 @@ nonisolated enum MdocPresentation {
         func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
             var tokens: [String] = []
             var keyToIndex: [MdocClaimKey: Int] = [:]
-            var labels: [String] = []
-            var rows: [DisclosedClaimRow] = []
-            var retainedLabels = Set<String>()
+            var entries: [(nsName: String, elementID: String, rowID: String, label: String, willBeRetained: Bool)] = []
             for claim in subset {
                 guard claim.path.count == 2,
                       case .key(let nsName) = claim.path[0],
@@ -105,10 +103,8 @@ nonisolated enum MdocPresentation {
                 let claimKey = MdocClaimKey(namespace: nsName, element: elementID)
                 let retain = claim.intentToRetain == true
                 if let idx = keyToIndex[claimKey] {
-                    if retain && !rows[idx].willBeRetained {
-                        rows[idx] = DisclosedClaimRow(
-                            id: rows[idx].id, label: rows[idx].label, willBeRetained: true)
-                        retainedLabels.insert(rows[idx].label)
+                    if retain && !entries[idx].willBeRetained {
+                        entries[idx].willBeRetained = true
                     }
                 } else {
                     let label = (elementNamespaceCounts[entry.idUTF8] ?? 1) > 1
@@ -116,13 +112,29 @@ nonisolated enum MdocPresentation {
                         : elementID
                     let token = "\(nsName)\0\(elementID)"
                     let rowID = Base64URL.encode(Data(token.utf8))
-                    keyToIndex[claimKey] = rows.count
+                    keyToIndex[claimKey] = entries.count
                     tokens.append(token)
-                    labels.append(label)
-                    rows.append(DisclosedClaimRow(id: rowID, label: label, willBeRetained: retain))
-                    if retain {
-                        retainedLabels.insert(label)
-                    }
+                    entries.append((nsName: nsName, elementID: elementID, rowID: rowID, label: label, willBeRetained: retain))
+                }
+            }
+            // Disambiguate any visible-label collisions across selected rows (e.g. `a`.`name` vs
+            // literal `a.name` in namespace `c`) so consent rows are always distinguishable.
+            var labelCounts: [String: Int] = [:]
+            for item in entries {
+                labelCounts[item.label, default: 0] += 1
+            }
+            var labels: [String] = []
+            var rows: [DisclosedClaimRow] = []
+            var retainedLabels = Set<String>()
+            for item in entries {
+                let displayLabel = (labelCounts[item.label] ?? 1) > 1
+                    ? "\(item.nsName) / \(item.elementID)"
+                    : item.label
+                labels.append(displayLabel)
+                rows.append(DisclosedClaimRow(
+                    id: item.rowID, label: displayLabel, willBeRetained: item.willBeRetained))
+                if item.willBeRetained {
+                    retainedLabels.insert(displayLabel)
                 }
             }
             return SDJWTDisclosureSelection(

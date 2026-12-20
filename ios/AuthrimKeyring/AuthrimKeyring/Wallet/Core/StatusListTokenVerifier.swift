@@ -110,7 +110,10 @@ nonisolated enum StatusListTokenVerifier {
             throw invalid("the CWT status list could not be decoded")
         }
         let coseRaw = decoded.unwrappedTag(61)
-        guard let cose = try? COSE.parseSign1(coseRaw) else {
+        guard let cose = try? COSE.parseSign1(
+            coseRaw,
+            supportedCriticalHeaders: [Int64(COSE.headerAlg), 16, Int64(COSE.headerX5Chain)]
+        ) else {
             throw invalid("the CWT status list is not a COSE_Sign1")
         }
         guard cose.protectedHeaders[COSE.headerAlg]?.intValue == Int64(COSE.algES256) else {

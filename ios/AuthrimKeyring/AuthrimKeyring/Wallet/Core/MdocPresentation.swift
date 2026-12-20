@@ -63,7 +63,7 @@ nonisolated enum MdocPresentation {
 
         func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
             var tokens: [String] = []
-            var seen = Set<String>()
+            var tokenToLabel: [String: String] = [:]
             var labels: [String] = []
             var retainedLabels = Set<String>()
             for claim in subset {
@@ -79,14 +79,21 @@ nonisolated enum MdocPresentation {
                     else { return nil }
                 }
                 let token = "\(nsName)\0\(elementID)"
-                let candidateLabel = (elementNamespaceCounts[elementID] ?? 1) > 1
-                    ? "\(nsName).\(elementID)"
-                    : elementID
-                let label = labels.contains(candidateLabel) ? "\(nsName).\(elementID)" : candidateLabel
-                if seen.insert(token).inserted {
-                    guard !labels.contains(label) else { return nil }
+                let label: String
+                if let existing = tokenToLabel[token] {
+                    label = existing
+                } else {
+                    let candidateLabel = (elementNamespaceCounts[elementID] ?? 1) > 1
+                        ? "\(nsName).\(elementID)"
+                        : elementID
+                    let resolvedLabel = labels.contains(candidateLabel)
+                        ? "\(nsName).\(elementID)"
+                        : candidateLabel
+                    guard !labels.contains(resolvedLabel) else { return nil }
+                    tokenToLabel[token] = resolvedLabel
                     tokens.append(token)
-                    labels.append(label)
+                    labels.append(resolvedLabel)
+                    label = resolvedLabel
                 }
                 if claim.intentToRetain == true {
                     retainedLabels.insert(label)

@@ -45,7 +45,7 @@ nonisolated enum CBORValue: Sendable, Equatable, Hashable {
         case .tag(let t, let b): hasher.combine(6); hasher.combine(t); hasher.combine(b)
         case .bool(let b): hasher.combine(7); hasher.combine(b)
         case .null: hasher.combine(8)
-        case .double(let d): hasher.combine(9); hasher.combine(d.bitPattern)
+        case .double(let d): hasher.combine(9); hasher.combine(d)
         }
     }
 
@@ -428,7 +428,10 @@ nonisolated enum COSE {
         let x5chain: [Data]
     }
 
-    static func parseSign1(_ value: CBORValue) throws -> Sign1 {
+    static func parseSign1(
+        _ value: CBORValue,
+        supportedCriticalHeaders: Set<Int64> = [Int64(headerAlg), Int64(headerX5Chain)]
+    ) throws -> Sign1 {
         let unwrapped = value.unwrappedTag(18)
         guard let elements = unwrapped.arrayValue, elements.count == 4,
               let protectedBytes = elements[0].bytesValue,
@@ -440,8 +443,8 @@ nonisolated enum COSE {
         let protectedHeaders: CBORValue = protectedBytes.isEmpty
             ? .map([])
             : try CBORDecoder.decode(protectedBytes)
-        // RFC 9052 §3.1: `crit` (label 2) MUST only appear in protected headers and every
-        // listed header label MUST be understood by this implementation.
+        // RFC 9052 §3.1: `crit` (label 2) MUST only appear in protected headers, every listed
+        // label MUST be understood by this verification path, and MUST be present in protected headers.
         if elements[1][2] != nil {
             throw CBORError.invalidStructure("COSE crit header is forbidden in unprotected headers")
         }
@@ -449,10 +452,13 @@ nonisolated enum COSE {
             guard let critItems = critValue.arrayValue, !critItems.isEmpty else {
                 throw CBORError.invalidStructure("Malformed COSE crit header")
             }
-            let supportedCritLabels: Set<Int64> = [Int64(headerAlg), 16, Int64(headerX5Chain)]
             for item in critItems {
-                guard let label = item.intValue, supportedCritLabels.contains(label) else {
-                    throw CBORError.invalidStructure("Unsupported critical COSE header")
+                guard let label = item.intValue,
+                      supportedCriticalHeaders.contains(label),
+                      let intLabel = Int(exactly: label),
+                      protectedHeaders[intLabel] != nil
+                else {
+                    throw CBORError.invalidStructure("Unsupported or absent critical COSE header")
                 }
             }
         }

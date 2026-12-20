@@ -117,6 +117,10 @@ nonisolated enum MdocVerifier {
             guard let namespaces = rawNamespaces.mapEntries else {
                 throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
             }
+            // Pre-scan element identifiers across namespaces so duplicated identifiers are
+            // consistently namespace-qualified everywhere (matching MdocPresentation.select).
+            var verifiedItems: [(nsName: String, elementID: String, elementValue: CBORValue)] = []
+            var elementNamespaceCounts: [String: Int] = [:]
             for (nsKey, itemsValue) in namespaces {
                 guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else {
                     throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
@@ -149,22 +153,28 @@ nonisolated enum MdocVerifier {
                     guard actualDigest == expectedDigest else {
                         throw WalletError.invalidCredential("Digest mismatch for \(nsName).\(elementID).")
                     }
-                    if let formatted = formatClaimValue(elementID: elementID, value: elementValue) {
-                        let key = displayClaims[elementID] == nil ? elementID : "\(nsName).\(elementID)"
-                        guard displayClaims[key] == nil else {
-                            throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
-                        }
-                        guard IssuerMetadata.sanitize(key) == key else {
-                            throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
-                        }
-                        guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
-                            throw WalletError.invalidCredential("The mdoc credential has too many claims.")
-                        }
-                        displayClaims[key] = SDJWTVerifier.displayText(formatted)
-                    }
+                    elementNamespaceCounts[elementID, default: 0] += 1
+                    verifiedItems.append((nsName: nsName, elementID: elementID, elementValue: elementValue))
                     nsJson[elementID] = jsonValue(from: elementValue)
                 }
                 jsonNamespaces[nsName] = nsJson
+            }
+            for entry in verifiedItems {
+                if let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) {
+                    let key = (elementNamespaceCounts[entry.elementID] ?? 1) > 1
+                        ? "\(entry.nsName).\(entry.elementID)"
+                        : entry.elementID
+                    guard displayClaims[key] == nil else {
+                        throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
+                    }
+                    guard IssuerMetadata.sanitize(key) == key else {
+                        throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
+                    }
+                    guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
+                        throw WalletError.invalidCredential("The mdoc credential has too many claims.")
+                    }
+                    displayClaims[key] = SDJWTVerifier.displayText(formatted)
+                }
             }
         }
 
@@ -242,7 +252,8 @@ nonisolated enum MdocVerifier {
               let issuerSigned = try? CBORDecoder.decode(raw),
               let namespaces = issuerSigned["nameSpaces"]?.mapEntries
         else { return [:] }
-        var found: [String: String] = [:]
+        var itemsList: [(nsName: String, elementID: String, dataURL: String)] = []
+        var counts: [String: Int] = [:]
         for (nsKey, itemsValue) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else { continue }
             for taggedItem in items {
@@ -253,13 +264,23 @@ nonisolated enum MdocVerifier {
                       (elementID == "portrait" || elementID == "picture"),
                       let elementValue = item["elementValue"]
                 else { continue }
-                let key = found[elementID] == nil ? elementID : "\(nsName).\(elementID)"
-                guard found[key] == nil else { continue }
+                counts[elementID, default: 0] += 1
+                let url: String?
                 if case .bytes(let data) = elementValue {
-                    found[key] = "data:image/jpeg;base64," + data.base64EncodedString()
-                } else if let text = elementValue.textValue {
-                    found[key] = text
+                    url = "data:image/jpeg;base64," + data.base64EncodedString()
+                } else {
+                    url = elementValue.textValue
                 }
+                if let url {
+                    itemsList.append((nsName: nsName, elementID: elementID, dataURL: url))
+                }
+            }
+        }
+        var found: [String: String] = [:]
+        for item in itemsList {
+            let key = (counts[item.elementID] ?? 1) > 1 ? "\(item.nsName).\(item.elementID)" : item.elementID
+            if found[key] == nil {
+                found[key] = item.dataURL
             }
         }
         return found

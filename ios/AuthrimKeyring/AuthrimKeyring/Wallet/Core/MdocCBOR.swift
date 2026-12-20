@@ -412,7 +412,8 @@ nonisolated struct CBORDecoder {
             switch info {
             case 20: return .bool(false)
             case 21: return .bool(true)
-            case 22, 23: return .null
+            case 22: return .null
+            case 23: throw CBORError.invalidStructure("CBOR undefined simple value (23) is not supported")
             case 25:
                 let data = try readBytes(2)
                 let raw = UInt16(data[0]) << 8 | UInt16(data[1])

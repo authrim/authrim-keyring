@@ -547,9 +547,11 @@ nonisolated enum HAIPPresentationRequestValidator {
         }
 
         // Compute matches per credential query ID (filtering out queries whose format algorithms the verifier does not support).
+        // Reuse decoded mdoc data across queries so portrait-heavy mdocs are decoded at most once per evaluation.
+        var mdocCache: [UUID: MdocPresentation.PreparedMdoc?] = [:]
         var answersByID: [String: HAIPPresentationAnswer] = [:]
         for cq in parsedQueries where verifierSupportsFormat(cq.format, in: vpFormats) {
-            if let answer = matchQuery(cq, against: credentials, now: now) {
+            if let answer = matchQuery(cq, against: credentials, now: now, mdocCache: &mdocCache) {
                 answersByID[cq.id] = answer
             }
         }
@@ -698,7 +700,8 @@ nonisolated enum HAIPPresentationRequestValidator {
     private static func matchQuery(
         _ query: CredentialQuery,
         against credentials: [StoredCredential],
-        now: Date
+        now: Date,
+        mdocCache: inout [UUID: MdocPresentation.PreparedMdoc?]
     ) -> HAIPPresentationAnswer? {
         let isMdocQuery = query.format == MdocVerifier.formatIdentifier
         guard (query.format == "dc+sd-jwt" || isMdocQuery), !query.vcts.isEmpty else { return nil }
@@ -714,10 +717,22 @@ nonisolated enum HAIPPresentationRequestValidator {
             }
             if let expiry = credential.expiresAt, expiry <= now { continue }
             guard !credential.isBlockedByIssuer else { continue }
+            let preparedMdoc: MdocPresentation.PreparedMdoc?
+            if isMdocQuery {
+                if let cached = mdocCache[credential.id] {
+                    preparedMdoc = cached
+                } else {
+                    let parsed = MdocPresentation.prepare(from: credential.sdJwt)
+                    mdocCache[credential.id] = parsed
+                    preparedMdoc = parsed
+                }
+                guard preparedMdoc != nil else { continue }
+            } else {
+                preparedMdoc = nil
+            }
             if !query.authorityKeyIDs.isEmpty {
-                if isMdocQuery {
-                    let chain = MdocVerifier.certificateChainDER(from: credential.sdJwt)
-                    let matchesAKI = chain.contains { certDER in
+                if let preparedMdoc {
+                    let matchesAKI = preparedMdoc.certificateChainDER.contains { certDER in
                         guard let aki = CertificateKeyIdentifiers.authorityKeyIdentifier(of: certDER) else {
                             return false
                         }
@@ -728,9 +743,14 @@ nonisolated enum HAIPPresentationRequestValidator {
                     continue
                 }
             }
-            let selection: SDJWTDisclosureSelection? = isMdocQuery
-                ? MdocPresentation.select(from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
-                : SDJWTSelectiveDisclosure.select(from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
+            let selection: SDJWTDisclosureSelection?
+            if let preparedMdoc {
+                selection = MdocPresentation.select(
+                    from: preparedMdoc, claims: query.claims, claimSets: query.claimSets)
+            } else {
+                selection = SDJWTSelectiveDisclosure.select(
+                    from: credential.sdJwt, claims: query.claims, claimSets: query.claimSets)
+            }
             guard let selection else { continue }
             matched.append(credential)
             selections[credential.id] = selection

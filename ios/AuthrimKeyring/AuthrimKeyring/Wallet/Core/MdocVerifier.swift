@@ -93,6 +93,13 @@ nonisolated enum MdocVerifier {
         else {
             throw WalletError.invalidCredential("The mdoc validityInfo is missing or malformed.")
         }
+        if let expectedUpdateRaw = validityInfo["expectedUpdate"] {
+            guard let expectedUpdateText = expectedUpdateRaw.requiredTag(0)?.textValue,
+                  parseISO8601Date(expectedUpdateText) != nil
+            else {
+                throw WalletError.invalidCredential("The mdoc validityInfo expectedUpdate is malformed.")
+            }
+        }
         guard validFrom <= now.addingTimeInterval(maxClockSkew) else {
             throw WalletError.invalidCredential("The mdoc credential is not yet valid.")
         }

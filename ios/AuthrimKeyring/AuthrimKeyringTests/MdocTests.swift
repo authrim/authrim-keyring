@@ -1050,6 +1050,12 @@ struct MdocTests {
             _ = try COSE.parseSign1(sign1)
         }
     }
+
+    @Test func cborRejectsUndefinedSimpleValue() {
+        #expect(throws: CBORError.self) {
+            _ = try CBORDecoder.decode(Data([0xf7]))
+        }
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

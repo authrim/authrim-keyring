@@ -4,18 +4,25 @@ import Foundation
 /// Selective disclosure and ISO/IEC 18013-5 `DeviceResponse` builder for OpenID4VP 1.0 + HAIP 1.0
 /// (`direct_post.jwt` with `OpenID4VPHandover`).
 nonisolated enum MdocPresentation {
-    /// Selects matching `(namespace, elementIdentifier)` items from an `mso_mdoc` credential's
-    /// `IssuerSigned` CBOR according to a DCQL query's `claims` and `claim_sets`.
-    /// Returns an `SDJWTDisclosureSelection` where `disclosures` holds `"<namespace>\0<elementIdentifier>"`
-    /// tokens (consumed by `buildDeviceResponse`) and `disclosedClaims` holds human-readable claims for UI review.
-    static func select(
-        from base64url: String,
-        claims: [DCQLClaimQuery]?,
-        claimSets: [[String]]?
-    ) -> SDJWTDisclosureSelection? {
+    /// Pre-decoded `IssuerSigned` metadata and element index reused across multiple DCQL queries
+    /// for the same stored mdoc credential during presentation preview.
+    struct PreparedMdoc {
+        let certificateChainDER: [Data]
+        let available: [Data: [(id: String, idUTF8: Data, value: CBORValue)]]
+        let elementNamespaceCounts: [String: Int]
+    }
+
+    static func prepare(from base64url: String) -> PreparedMdoc? {
         guard let raw = Base64URL.decode(base64url),
               let issuerSigned = try? CBORDecoder.decode(raw)
         else { return nil }
+        let certChainDER: [Data]
+        if let issuerAuthRaw = issuerSigned["issuerAuth"],
+           let sign1 = try? COSE.parseSign1(issuerAuthRaw) {
+            certChainDER = sign1.x5chain
+        } else {
+            certChainDER = []
+        }
         let namespaces: [(CBORValue, CBORValue)]
         if let rawNamespaces = issuerSigned["nameSpaces"] {
             guard let entries = rawNamespaces.mapEntries else { return nil }
@@ -26,6 +33,7 @@ nonisolated enum MdocPresentation {
 
         // Index available elements by UTF-8 bytes of namespace and elementIdentifier for exact matching.
         var available: [Data: [(id: String, idUTF8: Data, value: CBORValue)]] = [:]
+        var elementNamespaceCounts: [String: Int] = [:]
 
         for (nsKey, itemsVal) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsVal.arrayValue else { continue }
@@ -38,24 +46,43 @@ nonisolated enum MdocPresentation {
                       let elementValue = item["elementValue"]
                 else { continue }
                 list.append((elementID, Data(elementID.utf8), elementValue))
+                elementNamespaceCounts[elementID, default: 0] += 1
             }
             available[Data(nsName.utf8)] = list
         }
 
+        return PreparedMdoc(
+            certificateChainDER: certChainDER,
+            available: available,
+            elementNamespaceCounts: elementNamespaceCounts)
+    }
+
+    /// Selects matching `(namespace, elementIdentifier)` items from an `mso_mdoc` credential's
+    /// `IssuerSigned` CBOR according to a DCQL query's `claims` and `claim_sets`.
+    /// Returns an `SDJWTDisclosureSelection` where `disclosures` holds `"<namespace>\0<elementIdentifier>"`
+    /// tokens (consumed by `buildDeviceResponse`) and `disclosedClaims` holds human-readable claims for UI review.
+    static func select(
+        from base64url: String,
+        claims: [DCQLClaimQuery]?,
+        claimSets: [[String]]?
+    ) -> SDJWTDisclosureSelection? {
+        guard let prepared = prepare(from: base64url) else { return nil }
+        return select(from: prepared, claims: claims, claimSets: claimSets)
+    }
+
+    static func select(
+        from prepared: PreparedMdoc,
+        claims: [DCQLClaimQuery]?,
+        claimSets: [[String]]?
+    ) -> SDJWTDisclosureSelection? {
         // OID4VP 1.0 §6.4.1: when `claims` is absent, disclose no selectively disclosable claims,
         // unless `claim_sets` was supplied (which requires matching claim IDs and cannot be satisfied).
         guard let claims, !claims.isEmpty else {
             if let claimSets, !claimSets.isEmpty { return nil }
             return SDJWTDisclosureSelection(disclosures: [], sharedClaimLabels: [])
         }
-
-        // Count how many namespaces define each elementID so colliding names can be disambiguated.
-        var elementNamespaceCounts: [String: Int] = [:]
-        for (_, list) in available {
-            for entry in list {
-                elementNamespaceCounts[entry.id, default: 0] += 1
-            }
-        }
+        let available = prepared.available
+        let elementNamespaceCounts = prepared.elementNamespaceCounts
 
         func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
             var tokens: [String] = []

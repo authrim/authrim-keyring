@@ -9,6 +9,7 @@ nonisolated enum MdocVerifier {
     static let maxClockSkew: TimeInterval = 300
 
     /// Parses and verifies an issued `IssuerSigned` base64url string.
+    @concurrent
     static func verify(
         _ base64url: String,
         issuer: URL,
@@ -148,16 +149,17 @@ nonisolated enum MdocVerifier {
         var displayClaims: [String: String] = [:]
         var jsonNamespaces: [String: [String: Any]] = [:]
 
+        var mdocClaimDisplayKeys: [MdocClaimKey: String] = [:]
         if let rawNamespaces = issuerSigned["nameSpaces"] {
             // ISO/IEC 18013-5 §8.3.2.1.2.2: nameSpaces is optional, but when present both
             // IssuerNameSpaces and each namespace's IssuerSignedItemBytes list must be non-empty.
             guard let namespaces = rawNamespaces.mapEntries, !namespaces.isEmpty else {
                 throw WalletError.invalidCredential("The mdoc nameSpaces structure is malformed.")
             }
-            // Pre-scan element identifiers across namespaces so duplicated identifiers are
-            // consistently namespace-qualified everywhere (matching MdocPresentation.select).
+            // Pre-scan element identifiers across namespaces using exact UTF-8 bytes so duplicated
+            // identifiers are consistently namespace-qualified everywhere (matching MdocPresentation.select).
             var verifiedItems: [(nsName: String, elementID: String, elementValue: CBORValue)] = []
-            var elementNamespaceCounts: [String: Int] = [:]
+            var elementNamespaceCounts: [Data: Int] = [:]
             var totalItemCount = 0
             for (nsKey, itemsValue) in namespaces {
                 guard let nsName = nsKey.textValue,
@@ -174,7 +176,7 @@ nonisolated enum MdocVerifier {
                     throw WalletError.invalidCredential("Missing MSO valueDigests for namespace \(nsName).")
                 }
                 var nsJson: [String: Any] = [:]
-                var seenElementIDs = Set<String>()
+                var seenElementIDs = Set<Data>()
                 for taggedItem in items {
                     guard case .tag(24, let box) = taggedItem, let itemBytes = box.value.bytesValue else {
                         throw WalletError.invalidCredential("Each IssuerSignedItem must be Tag 24 bstr.")
@@ -187,7 +189,8 @@ nonisolated enum MdocVerifier {
                     else {
                         throw WalletError.invalidCredential("Malformed IssuerSignedItem.")
                     }
-                    guard seenElementIDs.insert(elementID).inserted else {
+                    let elemUTF8 = Data(elementID.utf8)
+                    guard seenElementIDs.insert(elemUTF8).inserted else {
                         throw WalletError.invalidCredential("Duplicate mdoc element identifier \(nsName).\(elementID).")
                     }
                     guard let expectedDigest = nsDigests[digestID]?.bytesValue else {
@@ -198,14 +201,15 @@ nonisolated enum MdocVerifier {
                     guard actualDigest == expectedDigest else {
                         throw WalletError.invalidCredential("Digest mismatch for \(nsName).\(elementID).")
                     }
-                    elementNamespaceCounts[elementID, default: 0] += 1
+                    elementNamespaceCounts[elemUTF8, default: 0] += 1
                     verifiedItems.append((nsName: nsName, elementID: elementID, elementValue: elementValue))
                     nsJson[elementID] = jsonValue(from: elementValue)
                 }
                 jsonNamespaces[nsName] = nsJson
             }
             for entry in verifiedItems {
-                let key = (elementNamespaceCounts[entry.elementID] ?? 1) > 1
+                let elemUTF8 = Data(entry.elementID.utf8)
+                let key = (elementNamespaceCounts[elemUTF8] ?? 1) > 1
                     ? "\(entry.nsName).\(entry.elementID)"
                     : entry.elementID
                 guard displayClaims[key] == nil else {
@@ -219,6 +223,7 @@ nonisolated enum MdocVerifier {
                 }
                 let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) ?? "—"
                 displayClaims[key] = SDJWTVerifier.displayText(formatted)
+                mdocClaimDisplayKeys[MdocClaimKey(namespace: entry.nsName, element: entry.elementID)] = key
             }
         }
 
@@ -229,7 +234,8 @@ nonisolated enum MdocVerifier {
             claims: displayClaims,
             resolvedPayload: resolvedPayload,
             selectivelyDisclosedPaths: [],
-            hasUndisclosedClaims: false)
+            hasUndisclosedClaims: false,
+            mdocClaimDisplayKeys: mdocClaimDisplayKeys)
     }
 
     // MARK: - X.509 Document Signer Trust
@@ -350,7 +356,7 @@ nonisolated enum MdocVerifier {
             return formatClaimValue(elementID: elementID, value: box.value)
         case .bytes(let data):
             if elementID == "portrait" || elementID == "picture" {
-                return "data:image/jpeg;base64," + data.base64EncodedString()
+                return String(localized: "Image unavailable")
             }
             return Base64URL.encode(data)
         case .array(let items):

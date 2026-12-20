@@ -217,32 +217,40 @@ nonisolated enum CredentialDisplayMetadata {
         var rows: [CredentialDisplayClaim] = []
         var usedPaths = Set<[SDJWTVCTypeMetadata.PathPart]>()
         var namedTopLevel = Set<String>()
-        var mdocElementNamespaceCounts: [String: Int] = [:]
-        if isMdoc {
-            for (_, nsRaw) in payload {
+        var fallbackMdocDisplayKeys: [MdocClaimKey: String] = [:]
+        if isMdoc, credential.mdocClaimDisplayKeys == nil {
+            var counts: [Data: Int] = [:]
+            var entries: [(ns: String, elem: String)] = []
+            for (nsName, nsRaw) in payload {
                 guard let nsDict = nsRaw as? [String: Any] else { continue }
                 for elemID in nsDict.keys {
-                    mdocElementNamespaceCounts[elemID, default: 0] += 1
+                    counts[Data(elemID.utf8), default: 0] += 1
+                    entries.append((ns: nsName, elem: elemID))
                 }
             }
+            for entry in entries {
+                let displayKey = (counts[Data(entry.elem.utf8)] ?? 1) > 1
+                    ? "\(entry.ns).\(entry.elem)"
+                    : entry.elem
+                fallbackMdocDisplayKeys[MdocClaimKey(namespace: entry.ns, element: entry.elem)] = displayKey
+            }
         }
+        let mdocDisplayKeys = credential.mdocClaimDisplayKeys ?? fallbackMdocDisplayKeys
+        var usedMdocKeys = Set<MdocClaimKey>()
         for source in typeSources + issuerSources {
             guard rows.count < SDJWTVerifier.maxDisplayedClaims else { break }
             if isMdoc {
                 guard source.path.count == 2,
                       case .name(let ns) = source.path[0],
-                      case .name(let elem) = source.path[1],
-                      !usedPaths.contains(source.path),
-                      let nsDict = payload[ns] as? [String: Any],
-                      nsDict[elem] != nil
+                      case .name(let elem) = source.path[1]
                 else { continue }
-                let displayKey = (mdocElementNamespaceCounts[elem] ?? 1) > 1
-                    ? "\(ns).\(elem)"
-                    : elem
-                guard !namedTopLevel.contains(displayKey),
+                let mdocKey = MdocClaimKey(namespace: ns, element: elem)
+                guard !usedMdocKeys.contains(mdocKey),
+                      let displayKey = mdocDisplayKeys[mdocKey],
+                      !namedTopLevel.contains(displayKey),
                       let displayValue = credential.claims[displayKey]
                 else { continue }
-                usedPaths.insert(source.path)
+                usedMdocKeys.insert(mdocKey)
                 namedTopLevel.insert(displayKey)
                 rows.append(CredentialDisplayClaim(
                     id: "n" + Base64URL.encode(Data(displayKey.utf8)),

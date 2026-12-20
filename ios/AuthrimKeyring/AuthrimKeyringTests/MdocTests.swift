@@ -1136,6 +1136,40 @@ struct MdocTests {
         #expect(rows2.count == 2)
         #expect(rows2.first(where: { $0.label == "Plain Name" })?.value == "Alice")
         #expect(rows2.first(where: { $0.label == "Dotted Name" })?.value == "Qualified")
+
+        // 3. Canonically equivalent NFC vs NFD metadata paths must NOT cross-match.
+        let nfc = "org.example.caf\u{00E9}"
+        let nfd = "org.example.cafe\u{0301}"
+        #expect(nfc == nfd)
+        #expect(!nfc.utf8.elementsEqual(nfd.utf8))
+        let payload3 = try JSONSerialization.data(withJSONObject: [nfd: [nfd: "Value"]])
+        let verified3 = VerifiedCredential(
+            issuedAt: Self.now,
+            expiresAt: Self.now.addingTimeInterval(3600),
+            claims: [nfd: "Value"],
+            resolvedPayload: payload3,
+            selectivelyDisclosedPaths: [],
+            hasUndisclosedClaims: false,
+            mdocClaimDisplayKeys: [MdocClaimKey(namespace: nfd, element: nfd): nfd])
+        let sources3 = CredentialDisplayMetadata.claimSources([
+            ["path": [nfc, nfd], "display": [["name": "Wrong NFC NS", "locale": "en"]]],
+            ["path": [nfd, nfc], "display": [["name": "Wrong NFC Elem", "locale": "en"]]],
+            ["path": [nfd, nfd], "display": [["name": "Exact NFD Match", "locale": "en"]]],
+        ], languages: ["en"])
+        let resolved3 = try await CredentialDisplayMetadata.resolve(
+            issuerSource: nil, sdJwt: "", vct: "org.example.doc",
+            issuerClaimSources: sources3, http: WalletHTTP(), languages: ["en"],
+            verified: verified3, skipTypeMetadata: true)
+        let rows3 = try #require(resolved3.display?.claimDisplays)
+        #expect(rows3.count == 1)
+        #expect(rows3[0].label == "Exact NFD Match")
+        #expect(rows3[0].value == "Value")
+
+        // 4. Binary portrait claim uses readable placeholder rather than raw base64 data URL text
+        let formattedPortrait = MdocVerifier.formatClaimValue(
+            elementID: "portrait",
+            value: .bytes(Data(repeating: 0xFF, count: 600_000)))
+        #expect(formattedPortrait == String(localized: "Image unavailable"))
     }
 }
 

@@ -9,7 +9,7 @@ nonisolated enum MdocPresentation {
     struct PreparedMdoc {
         let certificateChainDER: [Data]
         let available: [Data: [(id: String, idUTF8: Data, value: CBORValue)]]
-        let elementNamespaceCounts: [String: Int]
+        let elementNamespaceCounts: [Data: Int]
     }
 
     static func prepare(from base64url: String) -> PreparedMdoc? {
@@ -33,7 +33,7 @@ nonisolated enum MdocPresentation {
 
         // Index available elements by UTF-8 bytes of namespace and elementIdentifier for exact matching.
         var available: [Data: [(id: String, idUTF8: Data, value: CBORValue)]] = [:]
-        var elementNamespaceCounts: [String: Int] = [:]
+        var elementNamespaceCounts: [Data: Int] = [:]
 
         for (nsKey, itemsVal) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsVal.arrayValue else { continue }
@@ -45,8 +45,9 @@ nonisolated enum MdocPresentation {
                       let elementID = item["elementIdentifier"]?.textValue,
                       let elementValue = item["elementValue"]
                 else { continue }
-                list.append((elementID, Data(elementID.utf8), elementValue))
-                elementNamespaceCounts[elementID, default: 0] += 1
+                let idUTF8 = Data(elementID.utf8)
+                list.append((elementID, idUTF8, elementValue))
+                elementNamespaceCounts[idUTF8, default: 0] += 1
             }
             available[Data(nsName.utf8)] = list
         }
@@ -86,8 +87,9 @@ nonisolated enum MdocPresentation {
 
         func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
             var tokens: [String] = []
-            var tokenToLabel: [String: String] = [:]
+            var keyToLabel: [MdocClaimKey: String] = [:]
             var labels: [String] = []
+            var labelsUTF8 = Set<Data>()
             var retainedLabels = Set<String>()
             for claim in subset {
                 guard claim.path.count == 2,
@@ -100,20 +102,20 @@ nonisolated enum MdocPresentation {
                           allowed.contains(where: { $0.utf8.elementsEqual(canonical.utf8) })
                     else { return nil }
                 }
-                let token = "\(nsName)\0\(elementID)"
+                let claimKey = MdocClaimKey(namespace: nsName, element: elementID)
                 let label: String
-                if let existing = tokenToLabel[token] {
+                if let existing = keyToLabel[claimKey] {
                     label = existing
                 } else {
-                    let candidateLabel = (elementNamespaceCounts[elementID] ?? 1) > 1
+                    let candidateLabel = (elementNamespaceCounts[entry.idUTF8] ?? 1) > 1
                         ? "\(nsName).\(elementID)"
                         : elementID
-                    let resolvedLabel = labels.contains(candidateLabel)
+                    let resolvedLabel = labelsUTF8.contains(Data(candidateLabel.utf8))
                         ? "\(nsName).\(elementID)"
                         : candidateLabel
-                    guard !labels.contains(resolvedLabel) else { return nil }
-                    tokenToLabel[token] = resolvedLabel
-                    tokens.append(token)
+                    guard labelsUTF8.insert(Data(resolvedLabel.utf8)).inserted else { return nil }
+                    keyToLabel[claimKey] = resolvedLabel
+                    tokens.append("\(nsName)\0\(elementID)")
                     labels.append(resolvedLabel)
                     label = resolvedLabel
                 }

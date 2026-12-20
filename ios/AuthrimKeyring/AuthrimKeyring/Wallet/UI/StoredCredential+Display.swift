@@ -2,12 +2,12 @@ import CryptoKit
 import Foundation
 import UIKit
 
-private final class CachedPictureImages: NSObject {
+private nonisolated final class CachedPictureImages: NSObject, @unchecked Sendable {
     let images: [String: UIImage]
     init(_ images: [String: UIImage]) { self.images = images }
 }
 
-private enum PictureImageCache {
+private nonisolated enum PictureImageCache {
     static let shared: NSCache<NSString, CachedPictureImages> = {
         let cache = NSCache<NSString, CachedPictureImages>()
         cache.countLimit = 32
@@ -21,27 +21,65 @@ extension StoredCredential {
         return expiresAt <= .now
     }
 
-    private var hasPotentialImageClaim: Bool {
+    nonisolated private var hasPotentialImageClaim: Bool {
         claims.keys.contains { key in
             key == "picture" || key == "portrait"
                 || key.hasSuffix(".picture") || key.hasSuffix(".portrait")
         }
     }
 
-    /// Decodes `picture` and/or `portrait` claims (`data:image/<jpeg|png|webp>;base64,...`) in a
-    /// single credential parse, keyed by the exact claim name (including namespace-qualified mdoc
-    /// names such as `org.iso.18013.5.1.portrait`) that supplied each valid image.
-    /// Skips parsing when no image claim is present and caches decoded images per credential.
-    var pictureImagesByClaimName: [String: UIImage] {
+    nonisolated var pictureCacheKeyString: String {
+        "\(id.uuidString):\(sdJwt.utf8.count):\(sdJwt.prefix(32)):\(sdJwt.suffix(32))"
+    }
+
+    /// Returns cached decoded images synchronously without performing CBOR/image decoding on a cold
+    /// cache miss. Returns `[:]` immediately when the credential has no image claims.
+    var cachedPictureImagesByClaimName: [String: UIImage]? {
         guard hasPotentialImageClaim else { return [:] }
-        let cacheKey = "\(id.uuidString):\(sdJwt.utf8.count):\(sdJwt.prefix(32)):\(sdJwt.suffix(32))" as NSString
+        return PictureImageCache.shared.object(forKey: pictureCacheKeyString as NSString)?.images
+    }
+
+    /// Decodes `picture` and/or `portrait` claims off the main actor and populates the cache.
+    @concurrent
+    nonisolated func loadPictureImagesByClaimName() async -> [String: UIImage] {
+        decodeAndCachePictureImages()
+    }
+
+    /// Synchronous helper retained for unit tests and warm-cache callers.
+    var pictureImagesByClaimName: [String: UIImage] {
+        decodeAndCachePictureImages()
+    }
+
+    nonisolated private func decodeAndCachePictureImages() -> [String: UIImage] {
+        guard hasPotentialImageClaim else { return [:] }
+        let cacheKey = pictureCacheKeyString as NSString
         if let cached = PictureImageCache.shared.object(forKey: cacheKey) {
             return cached.images
         }
         var result: [String: UIImage] = [:]
-        for (name, dataURL) in fullImageClaimStrings() {
-            if let image = Self.decodeImageDataURL(dataURL) {
-                result[name] = image
+        if isMdoc {
+            for (name, payload) in MdocVerifier.imagePayloads(from: sdJwt) {
+                switch payload {
+                case .rawBytes(let data):
+                    if !data.isEmpty, data.count <= 512 * 1024, let image = UIImage(data: data) {
+                        result[name] = image
+                    }
+                case .dataURL(let dataURL):
+                    if let image = Self.decodeImageDataURL(dataURL) {
+                        result[name] = image
+                    }
+                }
+            }
+            for name in ["picture", "portrait"] where result[name] == nil {
+                if let fallback = claims[name], let image = Self.decodeImageDataURL(fallback) {
+                    result[name] = image
+                }
+            }
+        } else {
+            for (name, dataURL) in fullSDJWTImageClaimStrings() {
+                if let image = Self.decodeImageDataURL(dataURL) {
+                    result[name] = image
+                }
             }
         }
         PictureImageCache.shared.setObject(CachedPictureImages(result), forKey: cacheKey)
@@ -80,14 +118,7 @@ extension StoredCredential {
         return nil
     }
 
-    private func fullImageClaimStrings() -> [String: String] {
-        if isMdoc {
-            var found = MdocVerifier.imageDataURLs(from: sdJwt)
-            for name in ["picture", "portrait"] where found[name] == nil {
-                if let fallback = claims[name] { found[name] = fallback }
-            }
-            return found
-        }
+    nonisolated private func fullSDJWTImageClaimStrings() -> [String: String] {
         var found: [String: String] = [:]
         if let parsed = try? ParsedSDJWT(sdJwt), let parts = JWS.parse(parsed.issuerJWT) {
             // Only inspect top-level `_sd` disclosures so nested claims (e.g. representative.portrait)
@@ -116,7 +147,7 @@ extension StoredCredential {
         return found
     }
 
-    private static func decodeImageDataURL(_ text: String) -> UIImage? {
+    nonisolated private static func decodeImageDataURL(_ text: String) -> UIImage? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.utf8.count <= 700_000 else { return nil }
         let prefixes = [

@@ -1170,6 +1170,31 @@ struct MdocTests {
             elementID: "portrait",
             value: .bytes(Data(repeating: 0xFF, count: 600_000)))
         #expect(formattedPortrait == String(localized: "Image unavailable"))
+
+        // 5. MdocPresentation.select preserves both NFC and NFD elements without collapsing tokens
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let dualBase64 = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "nsA",
+            elements: [(nfc, .text("NFC-val")), (nfd, .text("NFD-val"))],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        let dualSelection = try #require(MdocPresentation.select(
+            from: dualBase64,
+            claims: [
+                DCQLClaimQuery(id: "c1", path: [.key("nsA"), .key(nfc)], allowedValuesJSON: nil),
+                DCQLClaimQuery(id: "c2", path: [.key("nsA"), .key(nfd)], allowedValuesJSON: nil),
+            ],
+            claimSets: nil))
+        #expect(dualSelection.disclosures.count == 2)
     }
 }
 

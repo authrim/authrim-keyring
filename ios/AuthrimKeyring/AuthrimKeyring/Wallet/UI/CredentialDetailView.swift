@@ -6,11 +6,12 @@ struct CredentialDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let credential: StoredCredential
     @State private var isConfirmingRemoval = false
+    @State private var loadedPictures: [String: UIImage]? = nil
 
     var body: some View {
         // The stored copy, so a confirmation made here shows at once.
         let credential = wallet.credentials.first { $0.id == self.credential.id } ?? self.credential
-        let pictures = credential.pictureImagesByClaimName
+        let pictures = loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
         Form {
             // The card itself first, to show to someone in person.
             Section {
@@ -135,6 +136,13 @@ struct CredentialDetailView: View {
         }
         .navigationTitle(credential.credentialName)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: credential.pictureCacheKeyString) {
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .task { wallet.refreshStatuses(only: credential.id) }
         .confirmationDialog(
             "Remove “\(credential.credentialName)”?",

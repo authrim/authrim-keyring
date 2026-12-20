@@ -7,6 +7,7 @@ struct CredentialFaceView: View {
     var resolvedPictures: [String: UIImage]? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var loadedPictures: [String: UIImage]? = nil
 
     private let cornerRadius: CGFloat = 22
     private let appearance = CardAppearance(base: CardColor.presets[5])
@@ -54,6 +55,14 @@ struct CredentialFaceView: View {
             .foregroundStyle(.primary)
         }
         .frame(maxWidth: 480)
+        .task(id: credential.pictureCacheKeyString) {
+            guard resolvedPictures == nil else { return }
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(credential.credentialName), \(credential.issuer.walletHost), \(trustLabel)"))
     }
@@ -76,7 +85,7 @@ struct CredentialFaceView: View {
                 }
             }
             Spacer(minLength: 0)
-            let pictures = resolvedPictures ?? credential.pictureImagesByClaimName
+            let pictures = resolvedPictures ?? loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
             let claims = otherClaims(excludingPictures: pictures)
             let picture = credential.primaryPictureImage(in: pictures)
             HStack(alignment: .bottom, spacing: 14) {
@@ -119,6 +128,14 @@ struct CredentialFaceView: View {
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
         }
         .frame(maxWidth: 480)
+        .task(id: credential.pictureCacheKeyString) {
+            guard resolvedPictures == nil else { return }
+            if let cached = credential.cachedPictureImagesByClaimName {
+                loadedPictures = cached
+            } else {
+                loadedPictures = await credential.loadPictureImagesByClaimName()
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 

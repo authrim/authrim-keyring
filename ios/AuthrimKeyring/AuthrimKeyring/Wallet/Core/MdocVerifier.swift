@@ -300,15 +300,20 @@ nonisolated enum MdocVerifier {
         certificateChainDER(from: base64url).first
     }
 
-    /// Extracts the full untruncated image data URLs (`picture` and/or `portrait`) from an
-    /// `IssuerSigned` base64url string in a single CBOR decode pass.
-    static func imageDataURLs(from base64url: String) -> [String: String] {
+    enum ImagePayload: Sendable {
+        case rawBytes(Data)
+        case dataURL(String)
+    }
+
+    /// Extracts untruncated binary portrait bytes or image data URLs (`picture` and/or `portrait`)
+    /// from an `IssuerSigned` base64url string in a single CBOR decode pass without base64 round-trips.
+    static func imagePayloads(from base64url: String) -> [String: ImagePayload] {
         guard let raw = Base64URL.decode(base64url),
               let issuerSigned = try? CBORDecoder.decode(raw),
               let namespaces = issuerSigned["nameSpaces"]?.mapEntries
         else { return [:] }
-        var itemsList: [(nsName: String, elementID: String, dataURL: String)] = []
-        var counts: [String: Int] = [:]
+        var itemsList: [(nsName: String, elementID: String, payload: ImagePayload)] = []
+        var counts: [Data: Int] = [:]
         for (nsKey, itemsValue) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else { continue }
             for taggedItem in items {
@@ -319,23 +324,27 @@ nonisolated enum MdocVerifier {
                       (elementID == "portrait" || elementID == "picture"),
                       let elementValue = item["elementValue"]
                 else { continue }
-                counts[elementID, default: 0] += 1
-                let url: String?
+                counts[Data(elementID.utf8), default: 0] += 1
+                let payload: ImagePayload?
                 if case .bytes(let data) = elementValue {
-                    url = "data:image/jpeg;base64," + data.base64EncodedString()
+                    payload = .rawBytes(data)
+                } else if let text = elementValue.textValue {
+                    payload = .dataURL(text)
                 } else {
-                    url = elementValue.textValue
+                    payload = nil
                 }
-                if let url {
-                    itemsList.append((nsName: nsName, elementID: elementID, dataURL: url))
+                if let payload {
+                    itemsList.append((nsName: nsName, elementID: elementID, payload: payload))
                 }
             }
         }
-        var found: [String: String] = [:]
+        var found: [String: ImagePayload] = [:]
         for item in itemsList {
-            let key = (counts[item.elementID] ?? 1) > 1 ? "\(item.nsName).\(item.elementID)" : item.elementID
+            let key = (counts[Data(item.elementID.utf8)] ?? 1) > 1
+                ? "\(item.nsName).\(item.elementID)"
+                : item.elementID
             if found[key] == nil {
-                found[key] = item.dataURL
+                found[key] = item.payload
             }
         }
         return found

@@ -70,7 +70,7 @@ nonisolated enum MdocPresentation {
                 else { return nil }
                 if let allowed = claim.allowedValuesJSON {
                     guard let canonical = Self.canonicalDCQLScalarJSON(from: entry.value),
-                          allowed.contains(canonical)
+                          allowed.contains(where: { $0.utf8.elementsEqual(canonical.utf8) })
                     else { return nil }
                 }
                 let token = "\(nsName)\0\(elementID)"
@@ -108,6 +108,7 @@ nonisolated enum MdocPresentation {
                 byID[id] = q
             }
             for setIDs in claimSets {
+                guard !setIDs.isEmpty else { continue }
                 let subset = setIDs.compactMap { byID[$0] }
                 guard subset.count == setIDs.count else { continue }
                 if let result = evaluate(subset) { return result }

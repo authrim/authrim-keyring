@@ -371,7 +371,9 @@ struct MdocTests {
         let mso: CBORValue = .map([
             (.text("version"), .text("1.0")),
             (.text("digestAlgorithm"), .text("SHA-256")),
-            (.text("valueDigests"), .map([])),
+            (.text("valueDigests"), .map([
+                (.text("org.iso.18013.5.1"), .map([(.unsigned(0), .bytes(Data(repeating: 0xAB, count: 32)))])),
+            ])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
             (.text("docType"), .text("org.iso.18013.5.1.mDL")),
             (.text("validityInfo"), .map([
@@ -527,7 +529,9 @@ struct MdocTests {
         let mso: CBORValue = .map([
             (.text("version"), .text("1.0")),
             (.text("digestAlgorithm"), .text("SHA-256")),
-            (.text("valueDigests"), .map([])),
+            (.text("valueDigests"), .map([
+                (.text("org.iso.18013.5.1"), .map([(.unsigned(0), .bytes(Data(repeating: 0xAB, count: 32)))])),
+            ])),
             (.text("deviceKeyInfo"), .map([(.text("deviceKey"), coseKey)])),
             (.text("docType"), .text("org.iso.18013.5.1.mDL")),
             (.text("validityInfo"), .map([
@@ -914,6 +918,57 @@ struct MdocTests {
             from: base64url,
             claims: [DCQLClaimQuery(id: "c1", path: [.key(nfd), .key(nfd)], allowedValuesJSON: nil)],
             claimSets: nil) != nil)
+
+        // MdocPresentation.select also compares DCQL values byte-for-byte without Unicode normalization
+        let valBase64 = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "org.iso.18013.5.1",
+            elements: [("family_name", .text(nfd))],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        let nfcAllowed = try #require(SDJWTSelectiveDisclosure.canonicalScalarJSON(nfc))
+        let nfdAllowed = try #require(SDJWTSelectiveDisclosure.canonicalScalarJSON(nfd))
+        #expect(MdocPresentation.select(
+            from: valBase64,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key("org.iso.18013.5.1"), .key("family_name")], allowedValuesJSON: [nfcAllowed])],
+            claimSets: nil) == nil)
+        #expect(MdocPresentation.select(
+            from: valBase64,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key("org.iso.18013.5.1"), .key("family_name")], allowedValuesJSON: [nfdAllowed])],
+            claimSets: nil) != nil)
+        // Empty claim_set alternative must not succeed with zero disclosures
+        #expect(MdocPresentation.select(
+            from: valBase64,
+            claims: [DCQLClaimQuery(id: "c1", path: [.key("org.iso.18013.5.1"), .key("family_name")], allowedValuesJSON: [nfcAllowed])],
+            claimSets: [[], ["c1"]]) == nil)
+    }
+
+    @Test func mdocFormatsIntegerKeyedCBORMaps() async throws {
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let deviceJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let encoded = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: "org.iso.18013.5.1",
+            elements: [("structured", .map([(.int(1), .text("alpha")), (.int(-2), .unsigned(42))]))],
+            deviceJWK: deviceJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        let verified = try await MdocVerifier.verify(
+            encoded, issuer: URL(string: "https://issuer.example.com")!,
+            expectedDocType: "org.iso.18013.5.1.mDL", holderKey: deviceJWK,
+            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            requiresX509IssuerTrust: true, now: Self.now)
+        #expect(verified.claims["structured"] == "1: alpha, -2: 42")
     }
 }
 

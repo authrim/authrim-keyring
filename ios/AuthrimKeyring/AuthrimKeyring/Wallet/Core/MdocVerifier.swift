@@ -338,7 +338,9 @@ nonisolated enum MdocVerifier {
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
         case .map(let entries):
             let parts = entries.compactMap { k, v -> String? in
-                guard let ks = k.textValue, let vs = formatClaimValue(elementID: ks, value: v) else { return nil }
+                guard let ks = formatClaimValue(elementID: "", value: k),
+                      let vs = formatClaimValue(elementID: ks, value: v)
+                else { return nil }
                 return "\(ks): \(vs)"
             }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")

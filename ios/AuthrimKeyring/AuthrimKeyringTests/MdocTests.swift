@@ -1210,11 +1210,15 @@ struct MdocTests {
         let dualSelection = try #require(MdocPresentation.select(
             from: dualBase64,
             claims: [
-                DCQLClaimQuery(id: "c1", path: [.key("nsA"), .key(nfc)], allowedValuesJSON: nil),
-                DCQLClaimQuery(id: "c2", path: [.key("nsA"), .key(nfd)], allowedValuesJSON: nil),
+                DCQLClaimQuery(id: "c1", path: [.key("nsA"), .key(nfc)], allowedValuesJSON: nil, intentToRetain: true),
+                DCQLClaimQuery(id: "c2", path: [.key("nsA"), .key(nfd)], allowedValuesJSON: nil, intentToRetain: false),
             ],
             claimSets: nil))
         #expect(dualSelection.disclosures.count == 2)
+        #expect(dualSelection.sharedClaims.count == 2)
+        #expect(Set(dualSelection.sharedClaims.map(\.id)).count == 2)
+        #expect(dualSelection.sharedClaims[0].willBeRetained == true)
+        #expect(dualSelection.sharedClaims[1].willBeRetained == false)
     }
 }
 

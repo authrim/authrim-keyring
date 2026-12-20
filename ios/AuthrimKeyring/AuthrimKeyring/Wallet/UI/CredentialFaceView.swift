@@ -200,6 +200,7 @@ struct CredentialFaceView: View {
                 description: $0.description, direction: $0.direction)
         }
         rows.removeAll {
+            StoredCredential.isEncodedImageDataURL($0.value) ||
             credential.pictureImage(
                 forRowID: $0.id, label: $0.label, in: pictures,
                 isMetadataDisplayRow: isMetadataDisplayRow) != nil

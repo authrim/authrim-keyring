@@ -12,6 +12,7 @@ struct CredentialDetailView: View {
         // The stored copy, so a confirmation made here shows at once.
         let credential = wallet.credentials.first { $0.id == self.credential.id } ?? self.credential
         let pictures = loadedPictures ?? credential.cachedPictureImagesByClaimName ?? [:]
+        let isLoadingPictures = loadedPictures == nil && credential.cachedPictureImagesByClaimName == nil
         Form {
             // The card itself first, to show to someone in person.
             Section {
@@ -64,6 +65,17 @@ struct CredentialDetailView: View {
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
                             }
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) {
+                            LabeledContent(claim.direction.isolate(claim.label)) {
+                                if isLoadingPictures {
+                                    ProgressView()
+                                        .frame(width: 72, height: 90)
+                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                                } else {
+                                    Text("Image unavailable")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         } else {
                             VStack(alignment: .leading, spacing: 3) {
                                 LabeledContent(claim.direction.isolate(claim.label),
@@ -89,6 +101,17 @@ struct CredentialDetailView: View {
                                     .frame(width: 72, height: 90)
                                     .clipShape(.rect(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.3)))
+                            }
+                        } else if StoredCredential.isEncodedImageDataURL(claim.value) {
+                            LabeledContent(claim.name) {
+                                if isLoadingPictures {
+                                    ProgressView()
+                                        .frame(width: 72, height: 90)
+                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                                } else {
+                                    Text("Image unavailable")
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         } else {
                             LabeledContent(claim.name, value: credential.displayValue(claimID: "raw:" + claim.name, value: claim.value))

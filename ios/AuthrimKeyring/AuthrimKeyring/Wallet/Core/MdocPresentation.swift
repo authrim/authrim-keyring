@@ -87,9 +87,9 @@ nonisolated enum MdocPresentation {
 
         func evaluate(_ subset: [DCQLClaimQuery]) -> SDJWTDisclosureSelection? {
             var tokens: [String] = []
-            var keyToLabel: [MdocClaimKey: String] = [:]
+            var keyToIndex: [MdocClaimKey: Int] = [:]
             var labels: [String] = []
-            var labelsUTF8 = Set<Data>()
+            var rows: [DisclosedClaimRow] = []
             var retainedLabels = Set<String>()
             for claim in subset {
                 guard claim.path.count == 2,
@@ -103,30 +103,33 @@ nonisolated enum MdocPresentation {
                     else { return nil }
                 }
                 let claimKey = MdocClaimKey(namespace: nsName, element: elementID)
-                let label: String
-                if let existing = keyToLabel[claimKey] {
-                    label = existing
+                let retain = claim.intentToRetain == true
+                if let idx = keyToIndex[claimKey] {
+                    if retain && !rows[idx].willBeRetained {
+                        rows[idx] = DisclosedClaimRow(
+                            id: rows[idx].id, label: rows[idx].label, willBeRetained: true)
+                        retainedLabels.insert(rows[idx].label)
+                    }
                 } else {
-                    let candidateLabel = (elementNamespaceCounts[entry.idUTF8] ?? 1) > 1
+                    let label = (elementNamespaceCounts[entry.idUTF8] ?? 1) > 1
                         ? "\(nsName).\(elementID)"
                         : elementID
-                    let resolvedLabel = labelsUTF8.contains(Data(candidateLabel.utf8))
-                        ? "\(nsName).\(elementID)"
-                        : candidateLabel
-                    guard labelsUTF8.insert(Data(resolvedLabel.utf8)).inserted else { return nil }
-                    keyToLabel[claimKey] = resolvedLabel
-                    tokens.append("\(nsName)\0\(elementID)")
-                    labels.append(resolvedLabel)
-                    label = resolvedLabel
-                }
-                if claim.intentToRetain == true {
-                    retainedLabels.insert(label)
+                    let token = "\(nsName)\0\(elementID)"
+                    let rowID = Base64URL.encode(Data(token.utf8))
+                    keyToIndex[claimKey] = rows.count
+                    tokens.append(token)
+                    labels.append(label)
+                    rows.append(DisclosedClaimRow(id: rowID, label: label, willBeRetained: retain))
+                    if retain {
+                        retainedLabels.insert(label)
+                    }
                 }
             }
             return SDJWTDisclosureSelection(
                 disclosures: tokens,
                 sharedClaimLabels: labels,
-                retainedClaimLabels: retainedLabels)
+                retainedClaimLabels: retainedLabels,
+                sharedClaims: rows)
         }
 
         if let claimSets, !claimSets.isEmpty {

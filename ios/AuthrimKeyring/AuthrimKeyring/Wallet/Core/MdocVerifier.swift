@@ -208,35 +208,21 @@ nonisolated enum MdocVerifier {
                 }
                 jsonNamespaces[nsName] = nsJson
             }
+            var usedStorageKeys = Set<String>()
             for entry in verifiedItems {
-                let elemUTF8 = Data(entry.elementID.utf8)
-                let humanLabel = (elementNamespaceCounts[elemUTF8] ?? 1) > 1
-                    ? "\(entry.nsName).\(entry.elementID)"
-                    : entry.elementID
+                let mdocKey = MdocClaimKey(namespace: entry.nsName, element: entry.elementID)
+                let (storageKey, humanLabel) = resolveStorageKey(
+                    nsName: entry.nsName,
+                    elementID: entry.elementID,
+                    elementNamespaceCounts: elementNamespaceCounts,
+                    existingKeys: usedStorageKeys)
                 guard IssuerMetadata.sanitize(humanLabel) == humanLabel else {
                     throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
                 }
                 guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
                     throw WalletError.invalidCredential("The mdoc credential has too many claims.")
                 }
-                let mdocKey = MdocClaimKey(namespace: entry.nsName, element: entry.elementID)
-                let storageKey: String
-                if displayClaims[humanLabel] == nil {
-                    storageKey = humanLabel
-                } else {
-                    let qualified = "\(entry.nsName).\(entry.elementID)"
-                    if displayClaims[qualified] == nil {
-                        storageKey = qualified
-                    } else {
-                        var digestInput = Data()
-                        digestInput.append(mdocKey.namespaceUTF8)
-                        digestInput.append(0)
-                        digestInput.append(mdocKey.elementUTF8)
-                        let tag = Base64URL.encode(Data(SHA256.hash(data: digestInput).prefix(6)))
-                        storageKey = "\(qualified)#\(tag)"
-                    }
-                }
-                guard displayClaims[storageKey] == nil else {
+                guard usedStorageKeys.insert(storageKey).inserted else {
                     throw WalletError.invalidCredential("Colliding mdoc display claim \(storageKey).")
                 }
                 let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) ?? "—"
@@ -325,14 +311,43 @@ nonisolated enum MdocVerifier {
         case dataURL(String)
     }
 
+    /// Resolves the deterministic, collision-safe storage key in `claims` and human-readable label
+    /// for an mdoc `(namespace, elementIdentifier)` pair, shared between `verify` and `imagePayloads`.
+    static func resolveStorageKey(
+        nsName: String,
+        elementID: String,
+        elementNamespaceCounts: [Data: Int],
+        existingKeys: Set<String>
+    ) -> (storageKey: String, humanLabel: String) {
+        let elemUTF8 = Data(elementID.utf8)
+        let humanLabel = (elementNamespaceCounts[elemUTF8] ?? 1) > 1
+            ? "\(nsName).\(elementID)"
+            : elementID
+        if !existingKeys.contains(humanLabel) {
+            return (humanLabel, humanLabel)
+        }
+        let qualified = "\(nsName).\(elementID)"
+        if !existingKeys.contains(qualified) {
+            return (qualified, humanLabel)
+        }
+        let mdocKey = MdocClaimKey(namespace: nsName, element: elementID)
+        var digestInput = Data()
+        digestInput.append(mdocKey.namespaceUTF8)
+        digestInput.append(0)
+        digestInput.append(mdocKey.elementUTF8)
+        let tag = Base64URL.encode(Data(SHA256.hash(data: digestInput).prefix(6)))
+        return ("\(qualified)#\(tag)", humanLabel)
+    }
+
     /// Extracts untruncated binary portrait bytes or image data URLs (`picture` and/or `portrait`)
-    /// from an `IssuerSigned` base64url string in a single CBOR decode pass without base64 round-trips.
+    /// from an `IssuerSigned` base64url string in a single CBOR decode pass, reusing the verifier's
+    /// collision-safe storage key mapping across all claims so unrelated text claims are never overwritten.
     static func imagePayloads(from base64url: String) -> [String: ImagePayload] {
         guard let raw = Base64URL.decode(base64url),
               let issuerSigned = try? CBORDecoder.decode(raw),
               let namespaces = issuerSigned["nameSpaces"]?.mapEntries
         else { return [:] }
-        var itemsList: [(nsName: String, elementID: String, payload: ImagePayload)] = []
+        var allItems: [(nsName: String, elementID: String, elementValue: CBORValue)] = []
         var counts: [Data: Int] = [:]
         for (nsKey, itemsValue) in namespaces {
             guard let nsName = nsKey.textValue, let items = itemsValue.arrayValue else { continue }
@@ -341,30 +356,26 @@ nonisolated enum MdocVerifier {
                       let itemBytes = box.value.bytesValue,
                       let item = try? CBORDecoder.decode(itemBytes),
                       let elementID = item["elementIdentifier"]?.textValue,
-                      (elementID == "portrait" || elementID == "picture"),
                       let elementValue = item["elementValue"]
                 else { continue }
                 counts[Data(elementID.utf8), default: 0] += 1
-                let payload: ImagePayload?
-                if case .bytes(let data) = elementValue {
-                    payload = .rawBytes(data)
-                } else if let text = elementValue.textValue {
-                    payload = .dataURL(text)
-                } else {
-                    payload = nil
-                }
-                if let payload {
-                    itemsList.append((nsName: nsName, elementID: elementID, payload: payload))
-                }
+                allItems.append((nsName: nsName, elementID: elementID, elementValue: elementValue))
             }
         }
+        var usedStorageKeys = Set<String>()
         var found: [String: ImagePayload] = [:]
-        for item in itemsList {
-            let key = (counts[Data(item.elementID.utf8)] ?? 1) > 1
-                ? "\(item.nsName).\(item.elementID)"
-                : item.elementID
-            if found[key] == nil {
-                found[key] = item.payload
+        for item in allItems {
+            let (storageKey, _) = resolveStorageKey(
+                nsName: item.nsName,
+                elementID: item.elementID,
+                elementNamespaceCounts: counts,
+                existingKeys: usedStorageKeys)
+            usedStorageKeys.insert(storageKey)
+            guard item.elementID == "portrait" || item.elementID == "picture" else { continue }
+            if case .bytes(let data) = item.elementValue {
+                found[storageKey] = .rawBytes(data)
+            } else if let text = item.elementValue.textValue {
+                found[storageKey] = .dataURL(text)
             }
         }
         return found

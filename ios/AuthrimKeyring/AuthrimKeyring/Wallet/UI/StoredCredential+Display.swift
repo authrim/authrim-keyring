@@ -26,7 +26,17 @@ extension StoredCredential {
         claims.keys.contains { key in
             key == "picture" || key == "portrait"
                 || key.hasSuffix(".picture") || key.hasSuffix(".portrait")
+                || key.hasPrefix("picture#") || key.hasPrefix("portrait#")
+                || key.contains(".picture#") || key.contains(".portrait#")
         }
+    }
+
+    nonisolated static func isEncodedImageDataURL(_ text: String) -> Bool {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("data:image/jpeg;base64,")
+            || lower.hasPrefix("data:image/jpg;base64,")
+            || lower.hasPrefix("data:image/png;base64,")
+            || lower.hasPrefix("data:image/webp;base64,")
     }
 
     nonisolated var pictureCacheKeyString: String {

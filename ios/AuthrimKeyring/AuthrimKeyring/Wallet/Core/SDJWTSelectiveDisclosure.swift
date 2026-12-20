@@ -63,6 +63,13 @@ nonisolated struct DCQLClaimQuery: Sendable {
     }
 }
 
+/// A single claim row presented in the consent UI, identified by a byte-exact collision-free ID.
+nonisolated struct DisclosedClaimRow: Identifiable, Sendable, Equatable {
+    let id: String
+    let label: String
+    let willBeRetained: Bool
+}
+
 /// Result of matching a DCQL query's claim requirements against a stored SD-JWT VC or mdoc.
 nonisolated struct SDJWTDisclosureSelection: Sendable {
     /// The exact raw disclosure strings to include (in original credential order, deduplicated).
@@ -71,15 +78,24 @@ nonisolated struct SDJWTDisclosureSelection: Sendable {
     let sharedClaimLabels: [String]
     /// Subset of `sharedClaimLabels` for which the verifier declared `intent_to_retain: true`.
     let retainedClaimLabels: Set<String>
+    /// Byte-exact claim rows for consent UI rendering with per-claim retention flags.
+    let sharedClaims: [DisclosedClaimRow]
 
     init(
         disclosures: [String],
         sharedClaimLabels: [String],
-        retainedClaimLabels: Set<String> = []
+        retainedClaimLabels: Set<String> = [],
+        sharedClaims: [DisclosedClaimRow]? = nil
     ) {
         self.disclosures = disclosures
         self.sharedClaimLabels = sharedClaimLabels
         self.retainedClaimLabels = retainedClaimLabels
+        self.sharedClaims = sharedClaims ?? sharedClaimLabels.enumerated().map { idx, label in
+            DisclosedClaimRow(
+                id: "\(idx):" + Base64URL.encode(Data(label.utf8)),
+                label: label,
+                willBeRetained: retainedClaimLabels.contains(label))
+        }
     }
 }
 

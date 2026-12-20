@@ -201,16 +201,16 @@ struct HAIPPresentationView: View {
                             }
                         }
                     }
-                    if !answer.selection.sharedClaimLabels.isEmpty {
+                    if !answer.selection.sharedClaims.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Claims to Share")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            ForEach(answer.selection.sharedClaimLabels, id: \.self) { label in
+                            ForEach(answer.selection.sharedClaims) { claim in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Label(label, systemImage: "checkmark.circle")
+                                    Label(claim.label, systemImage: "checkmark.circle")
                                         .font(.subheadline)
-                                    if answer.selection.retainedClaimLabels.contains(label) {
+                                    if claim.willBeRetained {
                                         Spacer()
                                         Text("Will be retained")
                                             .font(.caption)
@@ -218,7 +218,7 @@ struct HAIPPresentationView: View {
                                     }
                                 }
                             }
-                            if !answer.selection.retainedClaimLabels.isEmpty {
+                            if answer.selection.sharedClaims.contains(where: \.willBeRetained) {
                                 Text("Marked claims may be stored by \(request.verifierHost) after verification.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

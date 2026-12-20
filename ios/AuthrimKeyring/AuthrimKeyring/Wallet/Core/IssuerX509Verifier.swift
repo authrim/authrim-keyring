@@ -6,12 +6,21 @@ import Security
 /// An x5c header is evidence to check, never a source of trust anchors by itself.
 nonisolated protocol IssuerCertificateTrustSource: Sendable {
     func supports(issuer: URL, vct: String) -> Bool
+    func supportsMdoc(issuer: URL, docType: String) -> Bool
     func prepare(issuer: URL, vct: String) async throws
     func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data]
+    func trustedRootsForMdoc(for chainDER: [Data], issuer: URL, docType: String) async throws -> [Data]
 }
 
 extension IssuerCertificateTrustSource {
+    func supportsMdoc(issuer: URL, docType: String) -> Bool { false }
     func prepare(issuer: URL, vct: String) async throws {}
+    func trustedRootsForMdoc(for chainDER: [Data], issuer: URL, docType: String) async throws -> [Data] {
+        guard supportsMdoc(issuer: issuer, docType: docType) else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        return try await trustedRoots(for: chainDER, issuer: issuer, vct: docType)
+    }
 }
 
 /// Resolves an SD-JWT VC issuer signing key from its x5c certificate chain (HAIP 6.1.1).

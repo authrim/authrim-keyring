@@ -93,12 +93,15 @@ nonisolated final class CredentialStatusChecker: Sendable {
         }
         do {
             if key.isMdoc {
+                guard let trust, trust.supportsMdoc(issuer: key.issuer, docType: key.vct) else {
+                    return .failure(.invalidList("no mdoc certificate trust policy is configured"))
+                }
                 let trimmed = String(data: rawData, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let trimmed, trimmed.split(separator: ".").count == 3 {
                     return .success(try await StatusListTokenVerifier.verify(
                         token: trimmed, uri: key.uri, issuer: key.issuer, vct: key.vct,
-                        trust: trust, http: http, now: now()))
+                        trust: trust, http: http, now: now(), requireCertificateTrust: true))
                 }
                 return .success(try await StatusListTokenVerifier.verifyCWT(
                     data: rawData, uri: key.uri, issuer: key.issuer, vct: key.vct,

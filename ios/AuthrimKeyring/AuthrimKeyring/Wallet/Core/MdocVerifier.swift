@@ -47,11 +47,11 @@ nonisolated enum MdocVerifier {
         guard let trustSource else {
             throw WalletError.unsupportedIssuerCertificateTrust
         }
-        guard trustSource.supports(issuer: issuer, vct: expectedDocType) else {
-            throw WalletError.invalidIssuer("No certificate trust policy is configured for this issuer.")
+        guard trustSource.supportsMdoc(issuer: issuer, docType: expectedDocType) else {
+            throw WalletError.invalidIssuer("No mdoc certificate trust policy is configured for this issuer.")
         }
-        let trustedRoots = try await trustSource.trustedRoots(
-            for: issuerAuth.x5chain, issuer: issuer, vct: expectedDocType)
+        let trustedRoots = try await trustSource.trustedRootsForMdoc(
+            for: issuerAuth.x5chain, issuer: issuer, docType: expectedDocType)
         let signingKey = try trustedDocumentSignerKey(
             chainDER: issuerAuth.x5chain, trustedRootDER: trustedRoots, now: now)
 
@@ -160,21 +160,20 @@ nonisolated enum MdocVerifier {
                 jsonNamespaces[nsName] = nsJson
             }
             for entry in verifiedItems {
-                if let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) {
-                    let key = (elementNamespaceCounts[entry.elementID] ?? 1) > 1
-                        ? "\(entry.nsName).\(entry.elementID)"
-                        : entry.elementID
-                    guard displayClaims[key] == nil else {
-                        throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
-                    }
-                    guard IssuerMetadata.sanitize(key) == key else {
-                        throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
-                    }
-                    guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
-                        throw WalletError.invalidCredential("The mdoc credential has too many claims.")
-                    }
-                    displayClaims[key] = SDJWTVerifier.displayText(formatted)
+                let key = (elementNamespaceCounts[entry.elementID] ?? 1) > 1
+                    ? "\(entry.nsName).\(entry.elementID)"
+                    : entry.elementID
+                guard displayClaims[key] == nil else {
+                    throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
                 }
+                guard IssuerMetadata.sanitize(key) == key else {
+                    throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
+                }
+                guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
+                    throw WalletError.invalidCredential("The mdoc credential has too many claims.")
+                }
+                let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) ?? "—"
+                displayClaims[key] = SDJWTVerifier.displayText(formatted)
             }
         }
 

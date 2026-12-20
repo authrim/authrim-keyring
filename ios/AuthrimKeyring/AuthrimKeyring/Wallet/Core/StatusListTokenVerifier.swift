@@ -24,7 +24,8 @@ nonisolated enum StatusListTokenVerifier {
 
     static func verify(
         token: String, uri: URL, issuer: URL, vct: String,
-        trust: (any IssuerCertificateTrustSource)?, http: WalletHTTP, now: Date
+        trust: (any IssuerCertificateTrustSource)?, http: WalletHTTP, now: Date,
+        requireCertificateTrust: Bool = false
     ) async throws -> VerifiedStatusList {
         guard let parts = JWS.parse(token) else { throw invalid("the token is not a JWT") }
         guard (parts.header["alg"] as? String) == "ES256" else { throw invalid("the token is not signed with ES256") }
@@ -54,7 +55,9 @@ nonisolated enum StatusListTokenVerifier {
               StatusListDecoder.validBits.contains(bits)
         else { throw invalid("status_list is malformed") }
 
-        let key = try await signingKey(of: parts, issuer: issuer, vct: vct, trust: trust, http: http, now: now)
+        let key = try await signingKey(
+            of: parts, issuer: issuer, vct: vct, trust: trust, http: http, now: now,
+            requireCertificateTrust: requireCertificateTrust)
         guard let publicKey = key.cryptoKey, JWS.verifyES256(parts, with: publicKey) else {
             throw invalid("the signature is not valid")
         }
@@ -71,19 +74,24 @@ nonisolated enum StatusListTokenVerifier {
 
     private static func signingKey(
         of parts: JWS.Parts, issuer: URL, vct: String, trust: (any IssuerCertificateTrustSource)?,
-        http: WalletHTTP, now: Date
+        http: WalletHTTP, now: Date, requireCertificateTrust: Bool = false
     ) async throws -> PublicJWK {
-        if let trust, trust.supports(issuer: issuer, vct: vct) {
+        if let trust, (requireCertificateTrust ? trust.supportsMdoc(issuer: issuer, docType: vct) : trust.supports(issuer: issuer, vct: vct)) {
             guard let chain = IssuerX509Verifier.certificateChain(header: parts.header) else {
                 throw invalid("the token carries no usable x5c chain")
             }
             do {
-                let roots = try await trust.trustedRoots(for: chain, issuer: issuer, vct: vct)
+                let roots = requireCertificateTrust
+                    ? try await trust.trustedRootsForMdoc(for: chain, issuer: issuer, docType: vct)
+                    : try await trust.trustedRoots(for: chain, issuer: issuer, vct: vct)
                 return try IssuerX509Verifier.trustedLeafKey(
                     issuer: issuer, chainDER: chain, trustedRootDER: roots, now: now)
             } catch {
                 throw invalid("the signing certificate is not trusted")
             }
+        }
+        if requireCertificateTrust {
+            throw invalid("no certificate trust policy is configured for this status list")
         }
         guard let kid = parts.header["kid"] as? String, !kid.isEmpty else { throw invalid("the token names no signing key") }
         guard let url = IssuerMetadata.wellKnownURL(for: issuer, suffix: "jwt-vc-issuer") else {
@@ -125,12 +133,12 @@ nonisolated enum StatusListTokenVerifier {
         guard !cose.x5chain.isEmpty else {
             throw invalid("the CWT status list has no x5chain")
         }
-        guard let trust, trust.supports(issuer: issuer, vct: vct) else {
+        guard let trust, trust.supportsMdoc(issuer: issuer, docType: vct) else {
             throw invalid("no certificate trust policy is configured for this mdoc status list")
         }
         let signingKey: P256.Signing.PublicKey
         do {
-            let roots = try await trust.trustedRoots(for: cose.x5chain, issuer: issuer, vct: vct)
+            let roots = try await trust.trustedRootsForMdoc(for: cose.x5chain, issuer: issuer, docType: vct)
             signingKey = try MdocVerifier.trustedDocumentSignerKey(
                 chainDER: cose.x5chain, trustedRootDER: roots, now: now)
         } catch {

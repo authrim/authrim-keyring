@@ -18,7 +18,7 @@ enum IssuerTrust: Equatable, Sendable {
         }
         // Only the administrator side of an issuer can be confirmed by comparing codes with its console.
         let confirmations = credentials
-            .filter { $0.issuer == issuer && $0.vct != AuthrimCATrustSource.identityVCT }
+            .filter { $0.issuer == issuer && !$0.isIdentityCredential && !$0.isMdoc }
             .compactMap(\.confirmedAt)
         if let first = confirmations.min() { return .confirmedByUser(first) }
         return .unconfirmed

@@ -107,8 +107,8 @@ struct CredentialDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            // An identity credential is not tied to an admin console, so there is nothing to compare.
-            if !credential.isIdentityCredential {
+            // Identity credentials and mdocs are not tied to an admin console, so there is nothing to compare.
+            if !credential.isIdentityCredential && !credential.isMdoc {
                 Section {
                     ConfirmationCodeText(code: credential.confirmationCode, font: .system(.title, design: .monospaced, weight: .semibold))
                         .frame(maxWidth: .infinity)

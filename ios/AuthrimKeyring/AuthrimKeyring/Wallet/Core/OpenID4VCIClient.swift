@@ -82,14 +82,16 @@ nonisolated final class OpenID4VCIClient: CredentialIssuanceService {
             canAuthenticateWithWalletAttestation: supportsWalletAttestation,
             isHAIPOffer: isHAIPOffer,
             isMdocTrusted: { [issuerCertificateTrustSource] issuer, docType in
-                issuerCertificateTrustSource?.supports(issuer: issuer, vct: docType) == true
+                issuerCertificateTrustSource?.supportsMdoc(issuer: issuer, docType: docType) == true
             })
         // A configured ecosystem certificate policy applies to its issuer and credential type
         // regardless of the untrusted QR wrapper. HAIP links additionally require a policy for
         // every supported configuration before the one-time code is redeemed.
         let x509ConfigurationIDs = Set(verified.configurations.compactMap { configuration in
-            issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true
-                ? configuration.id : nil
+            let supported = configuration.format == MdocVerifier.formatIdentifier
+                ? (issuerCertificateTrustSource?.supportsMdoc(issuer: verified.issuer, docType: configuration.vct) == true)
+                : (issuerCertificateTrustSource?.supports(issuer: verified.issuer, vct: configuration.vct) == true)
+            return supported ? configuration.id : nil
         })
         if isHAIPOffer {
             guard Set(verified.configurations.map(\.id)).isSubset(of: x509ConfigurationIDs) else {

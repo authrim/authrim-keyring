@@ -653,5 +653,6 @@ struct MdocTests {
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {
     let roots: [Data]
     func supports(issuer: URL, vct: String) -> Bool { true }
+    func supportsMdoc(issuer: URL, docType: String) -> Bool { true }
     func trustedRoots(for chainDER: [Data], issuer: URL, vct: String) async throws -> [Data] { roots }
 }

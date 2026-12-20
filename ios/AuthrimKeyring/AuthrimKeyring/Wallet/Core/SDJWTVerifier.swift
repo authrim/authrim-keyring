@@ -38,8 +38,10 @@ nonisolated struct VerifiedCredential: Sendable {
     let resolvedPayload: Data
     let selectivelyDisclosedPaths: Set<[SDJWTClaimPathComponent]>
     let hasUndisclosedClaims: Bool
-    /// Exact UTF-8 `(namespace, elementIdentifier)` -> display key mapping for `mso_mdoc` credentials.
+    /// Exact UTF-8 `(namespace, elementIdentifier)` -> storage key in `claims` for `mso_mdoc`.
     var mdocClaimDisplayKeys: [MdocClaimKey: String]? = nil
+    /// Human-readable label for each mdoc storage key (separates display label from collision-safe key).
+    var mdocClaimDisplayLabels: [String: String]? = nil
 }
 
 nonisolated enum SDJWTClaimPathComponent: Hashable, Sendable {

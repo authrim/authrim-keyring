@@ -1171,7 +1171,9 @@ struct MdocTests {
             value: .bytes(Data(repeating: 0xFF, count: 600_000)))
         #expect(formattedPortrait == String(localized: "Image unavailable"))
 
-        // 5. MdocPresentation.select preserves both NFC and NFD elements without collapsing tokens
+        // 5. MdocVerifier.verify, CredentialDisplayMetadata.resolve, and MdocPresentation.select
+        // all preserve both NFC and NFD elements in the same namespace end-to-end.
+        let rootDER = try #require(Data(base64Encoded: AuthrimPKIFixture.root))
         let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
         let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
         let leafKey = try P256.Signing.PrivateKey(
@@ -1187,6 +1189,24 @@ struct MdocTests {
             certChainDER: [leafDER, caDER],
             validFrom: Self.now.addingTimeInterval(-60),
             validUntil: Self.now.addingTimeInterval(3600))
+        let dualVerified = try await MdocVerifier.verify(
+            dualBase64, issuer: URL(string: "https://issuer.example.com")!,
+            expectedDocType: "org.iso.18013.5.1.mDL", holderKey: holderJWK,
+            trustSource: StaticMdocTrustSource(roots: [rootDER]),
+            requiresX509IssuerTrust: true, now: Self.now)
+        #expect(dualVerified.claims.count == 2)
+        let dualSources = CredentialDisplayMetadata.claimSources([
+            ["path": ["nsA", nfc], "display": [["name": "NFC Label", "locale": "en"]]],
+            ["path": ["nsA", nfd], "display": [["name": "NFD Label", "locale": "en"]]],
+        ], languages: ["en"])
+        let dualResolved = try await CredentialDisplayMetadata.resolve(
+            issuerSource: nil, sdJwt: dualBase64, vct: "org.iso.18013.5.1.mDL",
+            issuerClaimSources: dualSources, http: WalletHTTP(), languages: ["en"],
+            verified: dualVerified, skipTypeMetadata: true)
+        let dualRows = try #require(dualResolved.display?.claimDisplays)
+        #expect(dualRows.count == 2)
+        #expect(dualRows.first(where: { $0.label == "NFC Label" })?.value == "NFC-val")
+        #expect(dualRows.first(where: { $0.label == "NFD Label" })?.value == "NFD-val")
         let dualSelection = try #require(MdocPresentation.select(
             from: dualBase64,
             claims: [

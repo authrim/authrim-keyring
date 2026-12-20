@@ -150,6 +150,7 @@ nonisolated enum MdocVerifier {
         var jsonNamespaces: [String: [String: Any]] = [:]
 
         var mdocClaimDisplayKeys: [MdocClaimKey: String] = [:]
+        var mdocClaimDisplayLabels: [String: String] = [:]
         if let rawNamespaces = issuerSigned["nameSpaces"] {
             // ISO/IEC 18013-5 §8.3.2.1.2.2: nameSpaces is optional, but when present both
             // IssuerNameSpaces and each namespace's IssuerSignedItemBytes list must be non-empty.
@@ -209,21 +210,39 @@ nonisolated enum MdocVerifier {
             }
             for entry in verifiedItems {
                 let elemUTF8 = Data(entry.elementID.utf8)
-                let key = (elementNamespaceCounts[elemUTF8] ?? 1) > 1
+                let humanLabel = (elementNamespaceCounts[elemUTF8] ?? 1) > 1
                     ? "\(entry.nsName).\(entry.elementID)"
                     : entry.elementID
-                guard displayClaims[key] == nil else {
-                    throw WalletError.invalidCredential("Colliding mdoc display claim \(key).")
-                }
-                guard IssuerMetadata.sanitize(key) == key else {
+                guard IssuerMetadata.sanitize(humanLabel) == humanLabel else {
                     throw WalletError.invalidCredential("An mdoc claim has no displayable name.")
                 }
                 guard displayClaims.count < SDJWTVerifier.maxDisplayedClaims else {
                     throw WalletError.invalidCredential("The mdoc credential has too many claims.")
                 }
+                let mdocKey = MdocClaimKey(namespace: entry.nsName, element: entry.elementID)
+                let storageKey: String
+                if displayClaims[humanLabel] == nil {
+                    storageKey = humanLabel
+                } else {
+                    let qualified = "\(entry.nsName).\(entry.elementID)"
+                    if displayClaims[qualified] == nil {
+                        storageKey = qualified
+                    } else {
+                        var digestInput = Data()
+                        digestInput.append(mdocKey.namespaceUTF8)
+                        digestInput.append(0)
+                        digestInput.append(mdocKey.elementUTF8)
+                        let tag = Base64URL.encode(Data(SHA256.hash(data: digestInput).prefix(6)))
+                        storageKey = "\(qualified)#\(tag)"
+                    }
+                }
+                guard displayClaims[storageKey] == nil else {
+                    throw WalletError.invalidCredential("Colliding mdoc display claim \(storageKey).")
+                }
                 let formatted = formatClaimValue(elementID: entry.elementID, value: entry.elementValue) ?? "—"
-                displayClaims[key] = SDJWTVerifier.displayText(formatted)
-                mdocClaimDisplayKeys[MdocClaimKey(namespace: entry.nsName, element: entry.elementID)] = key
+                displayClaims[storageKey] = SDJWTVerifier.displayText(formatted)
+                mdocClaimDisplayKeys[mdocKey] = storageKey
+                mdocClaimDisplayLabels[storageKey] = humanLabel
             }
         }
 
@@ -235,7 +254,8 @@ nonisolated enum MdocVerifier {
             resolvedPayload: resolvedPayload,
             selectivelyDisclosedPaths: [],
             hasUndisclosedClaims: false,
-            mdocClaimDisplayKeys: mdocClaimDisplayKeys)
+            mdocClaimDisplayKeys: mdocClaimDisplayKeys,
+            mdocClaimDisplayLabels: mdocClaimDisplayLabels)
     }
 
     // MARK: - X.509 Document Signer Trust

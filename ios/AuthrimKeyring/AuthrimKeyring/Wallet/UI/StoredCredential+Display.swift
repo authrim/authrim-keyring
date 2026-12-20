@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import UIKit
 
 private nonisolated final class CachedPictureImages: NSObject, @unchecked Sendable {
@@ -61,7 +62,7 @@ extension StoredCredential {
             for (name, payload) in MdocVerifier.imagePayloads(from: sdJwt) {
                 switch payload {
                 case .rawBytes(let data):
-                    if !data.isEmpty, data.count <= 512 * 1024, let image = UIImage(data: data) {
+                    if let image = Self.decodeBoundedPortraitImage(data) {
                         result[name] = image
                     }
                 case .dataURL(let dataURL):
@@ -159,8 +160,30 @@ extension StoredCredential {
         let lower = trimmed.lowercased()
         guard let prefix = prefixes.first(where: { lower.hasPrefix($0) }) else { return nil }
         let base64 = String(trimmed.dropFirst(prefix.count)).filter { !$0.isWhitespace }
-        guard let data = Data(base64Encoded: base64), !data.isEmpty, data.count <= 512 * 1024 else { return nil }
-        return UIImage(data: data)
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        return decodeBoundedPortraitImage(data)
+    }
+
+    nonisolated private static func decodeBoundedPortraitImage(_ data: Data) -> UIImage? {
+        guard !data.isEmpty, data.count <= 512 * 1024 else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) >= 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              width > 0, height > 0, width <= 4096, height <= 4096,
+              width * height <= 4_000_000
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 384,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     /// Claims in a stable order for the detail view.

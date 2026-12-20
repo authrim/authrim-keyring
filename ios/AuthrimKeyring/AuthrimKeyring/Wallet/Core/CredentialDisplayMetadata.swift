@@ -278,8 +278,9 @@ nonisolated enum CredentialDisplayMetadata {
         }
         for (name, value) in credential.claims.sorted(by: { $0.key < $1.key })
             where rows.count < SDJWTVerifier.maxDisplayedClaims && !namedTopLevel.contains(name) {
+            let label = credential.mdocClaimDisplayLabels?[name] ?? name
             rows.append(CredentialDisplayClaim(
-                id: "raw:" + Base64URL.encode(Data(name.utf8)), label: name, value: value,
+                id: "raw:" + Base64URL.encode(Data(name.utf8)), label: label, value: value,
                 description: nil, direction: .auto))
         }
         return rows

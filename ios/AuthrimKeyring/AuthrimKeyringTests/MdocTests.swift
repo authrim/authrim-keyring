@@ -648,6 +648,37 @@ struct MdocTests {
             requiresX509IssuerTrust: true, now: Self.now)
         #expect(verified.claims["family_name"] == "Yamada")
     }
+
+    @Test func mdocMatchesIntegerDCQLValuesFilter() throws {
+        let caDER = try #require(Data(base64Encoded: AuthrimPKIFixture.issuingCA))
+        let leafDER = try #require(Data(base64Encoded: AuthrimPKIFixture.leaf))
+        let leafKey = try P256.Signing.PrivateKey(
+            rawRepresentation: try #require(Data(base64Encoded: AuthrimPKIFixture.leafScalar)))
+        let holderKey = P256.Signing.PrivateKey()
+        let holderJWK = try #require(PublicJWK(x963: holderKey.publicKey.x963Representation))
+        let ns = "org.iso.18013.5.1"
+        let base64url = try Self.makeIssuerSigned(
+            docType: "org.iso.18013.5.1.mDL",
+            namespace: ns,
+            elements: [("age_in_years", .unsigned(21))],
+            deviceJWK: holderJWK,
+            issuerKey: leafKey,
+            certChainDER: [leafDER, caDER],
+            validFrom: Self.now.addingTimeInterval(-60),
+            validUntil: Self.now.addingTimeInterval(3600))
+        let allowed = try #require(SDJWTSelectiveDisclosure.canonicalScalarJSON(NSNumber(value: 21)))
+        let wrong = try #require(SDJWTSelectiveDisclosure.canonicalScalarJSON(NSNumber(value: 18)))
+        let matched = MdocPresentation.select(
+            from: base64url,
+            claims: [DCQLClaimQuery(id: "age", path: [.key(ns), .key("age_in_years")], allowedValuesJSON: [allowed])],
+            claimSets: nil)
+        #expect(matched?.sharedClaimLabels == ["age_in_years"])
+        let unmatched = MdocPresentation.select(
+            from: base64url,
+            claims: [DCQLClaimQuery(id: "age", path: [.key(ns), .key("age_in_years")], allowedValuesJSON: [wrong])],
+            claimSets: nil)
+        #expect(unmatched == nil)
+    }
 }
 
 private nonisolated struct StaticMdocTrustSource: IssuerCertificateTrustSource {

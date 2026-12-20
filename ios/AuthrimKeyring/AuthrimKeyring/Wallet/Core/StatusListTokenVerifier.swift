@@ -81,9 +81,16 @@ nonisolated enum StatusListTokenVerifier {
                 throw invalid("the token carries no usable x5c chain")
             }
             do {
-                let roots = requireCertificateTrust
-                    ? try await trust.trustedRootsForMdoc(for: chain, issuer: issuer, docType: vct)
-                    : try await trust.trustedRoots(for: chain, issuer: issuer, vct: vct)
+                if requireCertificateTrust {
+                    let roots = try await trust.trustedRootsForMdoc(for: chain, issuer: issuer, docType: vct)
+                    let dsKey = try MdocVerifier.trustedDocumentSignerKey(
+                        chainDER: chain, trustedRootDER: roots, now: now)
+                    guard let jwk = PublicJWK(x963: dsKey.x963Representation) else {
+                        throw invalid("the signing certificate key is not usable")
+                    }
+                    return jwk
+                }
+                let roots = try await trust.trustedRoots(for: chain, issuer: issuer, vct: vct)
                 return try IssuerX509Verifier.trustedLeafKey(
                     issuer: issuer, chainDER: chain, trustedRootDER: roots, now: now)
             } catch {
@@ -148,6 +155,11 @@ nonisolated enum StatusListTokenVerifier {
               let claims = try? CBORDecoder.decode(payload)
         else {
             throw invalid("the CWT status list signature is invalid")
+        }
+        if let rawIss = claims[1] {
+            guard rawIss.textValue == issuer.absoluteString else {
+                throw invalid("CWT status list iss is not the credential's issuer")
+            }
         }
         guard claims[2]?.textValue == uri.absoluteString else {
             throw invalid("CWT status list sub is not the list address")

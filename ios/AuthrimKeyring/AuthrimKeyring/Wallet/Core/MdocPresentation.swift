@@ -131,9 +131,9 @@ nonisolated enum MdocPresentation {
         case .bool(let b):
             return SDJWTSelectiveDisclosure.canonicalScalarJSON(b)
         case .unsigned(let u):
-            return String(u)
+            return SDJWTSelectiveDisclosure.canonicalScalarJSON(NSNumber(value: u))
         case .negative(let n):
-            return String(n)
+            return SDJWTSelectiveDisclosure.canonicalScalarJSON(NSNumber(value: n))
         case .tag(1004, let box), .tag(0, let box):
             return box.value.textValue.flatMap(SDJWTSelectiveDisclosure.canonicalScalarJSON)
         default:

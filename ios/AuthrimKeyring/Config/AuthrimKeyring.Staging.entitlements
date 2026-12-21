@@ -4,6 +4,17 @@
 <dict>
 	<key>com.apple.developer.authentication-services.autofill-credential-provider</key>
 	<true/>
+	<key>com.apple.developer.identity-document-services.document-provider.mobile-document-types</key>
+	<array>
+		<string>org.iso.18013.5.1.mDL</string>
+		<string>eu.europa.ec.eudi.pid.1</string>
+		<string>org.iso.23220.photoid.1</string>
+		<string>eu.europa.ec.av.1</string>
+	</array>
+	<key>com.apple.developer.identity-document-services.document-provider.verifiable-credential-types</key>
+	<array>
+		<string>urn:eudi:pid:1</string>
+	</array>
 	<key>com.apple.developer.devicecheck.appattest-environment</key>
 	<string>development</string>
 	<key>com.apple.developer.associated-domains</key>

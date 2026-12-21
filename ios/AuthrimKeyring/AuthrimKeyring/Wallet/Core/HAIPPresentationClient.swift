@@ -526,7 +526,7 @@ nonisolated enum HAIPPresentationRequestValidator {
         let required: Bool
     }
 
-    private static func evaluateDCQL(
+    static func evaluateDCQL(
         _ value: Any?,
         credentials: [StoredCredential],
         vpFormats: [String: Any]?,

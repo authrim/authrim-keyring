@@ -6,22 +6,26 @@ struct IdentityCredentialIssuersView: View {
     @Environment(WalletModel.self) private var wallet
     let onStarted: () -> Void
 
-    @State private var expandedTestIssuers: Set<URL> = []
+    @State private var expandedTestIssuers: Set<String> = []
 
-    private var testIssuerGroups: [(issuer: URL, name: String, entries: [TestIssuerEntry])] {
-        var order: [URL] = []
-        var groups: [URL: [TestIssuerEntry]] = [:]
+    private var testIssuerGroups: [(id: String, issuer: URL, name: String, entries: [TestIssuerEntry])] {
+        var order: [String] = []
+        var groups: [String: [TestIssuerEntry]] = [:]
         for entry in wallet.testIssuerEntries {
-            if groups[entry.issuer] == nil { order.append(entry.issuer) }
-            groups[entry.issuer, default: []].append(entry)
+            let key = "\(entry.issuer.absoluteString)|\(entry.name)"
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(entry)
         }
-        return order.map { (issuer: $0, name: groups[$0]?.first?.name ?? $0.walletHost, entries: groups[$0] ?? []) }
+        return order.compactMap { key in
+            guard let list = groups[key], let first = list.first else { return nil }
+            return (id: key, issuer: first.issuer, name: first.name, entries: list)
+        }
     }
 
-    private func isExpanded(_ issuer: URL) -> Binding<Bool> {
+    private func isExpanded(_ groupID: String) -> Binding<Bool> {
         Binding(
-            get: { expandedTestIssuers.contains(issuer) },
-            set: { if $0 { expandedTestIssuers.insert(issuer) } else { expandedTestIssuers.remove(issuer) } })
+            get: { expandedTestIssuers.contains(groupID) },
+            set: { if $0 { expandedTestIssuers.insert(groupID) } else { expandedTestIssuers.remove(groupID) } })
     }
 
     var body: some View {
@@ -61,8 +65,8 @@ struct IdentityCredentialIssuersView: View {
             if !wallet.testIssuerEntries.isEmpty {
                 Section {
                     // One row per issuer, closed at first: a test issuer can offer many credentials.
-                    ForEach(testIssuerGroups, id: \.issuer) { group in
-                        DisclosureGroup(isExpanded: isExpanded(group.issuer)) {
+                    ForEach(testIssuerGroups, id: \.id) { group in
+                        DisclosureGroup(isExpanded: isExpanded(group.id)) {
                             ForEach(group.entries) { entry in
                                 Button {
                                     wallet.startTestIssuer(entry)

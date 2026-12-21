@@ -87,6 +87,14 @@ struct ItemMetaTests {
         #expect(kinds.page(shown: "favorites") { $0 == .codes } == .codes)
         #expect(kinds.page(shown: "") { _ in false } == .credentials)
         #expect(kinds.page(shown: "passkeys") { _ in false } == .passkeys)
+        // Only populated pages are shown, and navigation skips empty ones.
+        let populated = kinds.visiblePages { $0 == .credentials || $0 == .codes }
+        #expect(populated == [.credentials, .codes])
+        #expect(kinds.page(shown: "passkeys", in: populated) == .credentials)
+        #expect(kinds.page(shown: "codes", in: populated) == .codes)
+        #expect(kinds.page(from: .credentials, by: 1, in: populated) == .codes)
+        #expect(kinds.page(from: .codes, by: 1, in: populated) == .credentials)
+        #expect(kinds.visiblePages { $0 == .credentials } == [.credentials])
     }
 
     @Test func searchFindsWebsitesAndTags() {

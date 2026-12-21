@@ -161,8 +161,9 @@ nonisolated struct TestIssuerEntry: Identifiable, Sendable, Hashable {
         WalletInitiatedOffer.make(issuer: issuer, configurationId: configurationId, scheme: "openid-credential-offer")
     }
 
-    /// The EUDI reference issuer's SD-JWT VC credentials, in the groups Settings switches on and off.
+    /// The EUDI reference issuer's test credentials, in the groups Settings switches on and off.
     static let eudi: [TestIssuerEntry] = [
+        // SD-JWT VC
         eudi("pid", "PID", "eu.europa.ec.eudi.pid_vc_sd_jwt", .pid),
         eudi("ehic", "EHIC", "eu.europa.ec.eudi.ehic_sd_jwt_vc", .pubEAA),
         eudi("hiid", "Health ID", "eu.europa.ec.eudi.hiid_sd_jwt_vc", .pubEAA),
@@ -174,13 +175,35 @@ nonisolated struct TestIssuerEntry: Identifiable, Sendable, Hashable {
         eudi("tax-residency", "Tax Residency", "eu.europa.ec.eudi.tax_residency_vc_sd_jwt", .other),
         eudi("diploma", "Diploma", "eu.europa.ec.eudi.diploma_vc_sd_jwt", .other),
         eudi("learning", "Learning Credential", "eu.europa.ec.eudi.learning_credential_vc_sd_jwt", .other),
+        // ISO mdoc
+        eudiMdoc("pid", "PID", "eu.europa.ec.eudi.pid_mdoc", .pid),
+        eudiMdoc("ehic", "EHIC", "eu.europa.ec.eudi.ehic_mdoc", .pubEAA),
+        eudiMdoc("hiid", "Health ID", "eu.europa.ec.eudi.hiid_mdoc", .pubEAA),
+        eudiMdoc("mdl", "mDL", "eu.europa.ec.eudi.mdl_mdoc", .other),
+        eudiMdoc("photoid", "Photo ID", "eu.europa.ec.eudi.photoid", .other),
+        eudiMdoc("cor", "Certificate of Residence", "eu.europa.ec.eudi.cor_mdoc", .other),
+        eudiMdoc("employee", "Employee ID", "eu.europa.ec.eudi.employee_mdoc", .other),
+        eudiMdoc("iban", "IBAN", "eu.europa.ec.eudi.iban_mdoc", .other),
+        eudiMdoc("loyalty", "Loyalty", "eu.europa.ec.eudi.loyalty_mdoc", .other),
+        eudiMdoc("msisdn", "MSISDN", "eu.europa.ec.eudi.msisdn_mdoc", .other),
+        eudiMdoc("pda1", "PDA1", "eu.europa.ec.eudi.pda1_mdoc", .other),
+        eudiMdoc("por", "Power of Representation", "eu.europa.ec.eudi.por_mdoc", .other),
+        eudiMdoc("seafarer", "Seafarer", "eu.europa.ec.eudi.seafarer_mdoc", .other),
+        eudiMdoc("tax", "Tax Number", "eu.europa.ec.eudi.tax_mdoc", .other),
+        eudiMdoc("reservation", "Reservation", "org.iso.18013.5.1.reservation_mdoc", .other),
     ]
 
     static var eudiPID: TestIssuerEntry { eudi[0] }
 
     private static func eudi(_ id: String, _ name: String, _ configurationId: String, _ category: EUDITestMode.Category) -> TestIssuerEntry {
         TestIssuerEntry(
-            id: "eudi-" + id, name: "EUDI reference issuer", credentialName: name,
+            id: "eudi-" + id, name: "EUDI reference issuer (SD-JWT)", credentialName: name,
+            issuer: URL(string: "https://issuer.eudiw.dev")!, configurationId: configurationId, category: category)
+    }
+
+    private static func eudiMdoc(_ id: String, _ name: String, _ configurationId: String, _ category: EUDITestMode.Category) -> TestIssuerEntry {
+        TestIssuerEntry(
+            id: "eudi-mdoc-" + id, name: "EUDI reference issuer (mdoc)", credentialName: name,
             issuer: URL(string: "https://issuer.eudiw.dev")!, configurationId: configurationId, category: category)
     }
 

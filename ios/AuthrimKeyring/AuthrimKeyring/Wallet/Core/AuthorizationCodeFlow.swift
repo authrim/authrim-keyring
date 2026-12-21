@@ -27,6 +27,9 @@ final class SystemAuthorizationBrowser: NSObject, AuthorizationBrowser, ASWebAut
     private var anchor: ASPresentationAnchor?
 
     func authorize(_ url: URL, redirectURI: URL) async throws -> URL {
+        #if APP_EXTENSION
+        throw WalletError.invalidIssuer("Authorization code issuance is only available in the main app.")
+        #else
         guard activeSession == nil else {
             throw WalletError.invalidIssuer("An authorization page is already open.")
         }
@@ -76,6 +79,7 @@ final class SystemAuthorizationBrowser: NSObject, AuthorizationBrowser, ASWebAut
                 self?.finish(.failure(WalletError.authorizationDenied))
             }
         }
+        #endif
     }
 
     /// A custom-scheme redirect uses the scheme; an https redirect (an app link) needs the https

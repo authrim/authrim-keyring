@@ -228,6 +228,8 @@ final class WalletModel {
             credentials = try store.loadAll().sorted { $0.issuedAt > $1.issuedAt }
             loadError = nil
             refreshStatuses()
+            let current = credentials
+            Task { await IdentityDocumentRegistrationSync.sync(current) }
         } catch {
             loadError = String(localized: "The credentials could not be read.")
         }

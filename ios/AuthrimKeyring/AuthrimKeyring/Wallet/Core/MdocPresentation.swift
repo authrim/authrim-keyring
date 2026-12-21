@@ -224,8 +224,26 @@ nonisolated enum MdocPresentation {
         return .array([.null, .null, handover])
     }
 
-    /// Builds a base64url-encoded ISO/IEC 18013-5 `DeviceResponse` containing only the selected
-    /// `IssuerSignedItem`s and a Secure Enclave ES256 `deviceSignature` bound to `OpenID4VPHandover`.
+    /// OpenID4VP 1.0 §B.2.6.2 SessionTranscript with `OpenID4VPDCAPIHandover`:
+    /// `[null, null, ["OpenID4VPDCAPIHandover", SHA256(CBOR([origin, nonce, jwkThumbprintBytes]))]]`
+    /// where `origin` has NO `origin:` prefix (e.g. `https://example.com`).
+    static func dcAPISessionTranscript(
+        origin: String,
+        nonce: String,
+        encryptionKey: PublicJWK?
+    ) -> CBORValue {
+        let thumbprintItem: CBORValue = encryptionKey.map { .bytes(jwkThumbprintBytes(of: $0)) } ?? .null
+        let handoverInfo = CBOREncoder.encode(.array([
+            .text(origin),
+            .text(nonce),
+            thumbprintItem,
+        ]))
+        let infoHash = Data(SHA256.hash(data: handoverInfo))
+        let handover: CBORValue = .array([.text("OpenID4VPDCAPIHandover"), .bytes(infoHash)])
+        return .array([.null, .null, handover])
+    }
+
+    /// Builds a base64url-encoded ISO/IEC 18013-5 `DeviceResponse` bound to `OpenID4VPHandover`.
     static func buildDeviceResponse(
         credential: StoredCredential,
         selectedTokens: [String],
@@ -233,6 +251,44 @@ nonisolated enum MdocPresentation {
         nonce: String,
         encryptionKey: PublicJWK?,
         responseURI: URL,
+        sign: (Data) throws -> Data
+    ) throws -> String {
+        let transcript = sessionTranscript(
+            clientID: clientID,
+            nonce: nonce,
+            encryptionKey: encryptionKey,
+            responseURI: responseURI)
+        return try buildDeviceResponse(
+            credential: credential,
+            selectedTokens: selectedTokens,
+            sessionTranscript: transcript,
+            sign: sign)
+    }
+
+    /// Builds a base64url-encoded ISO/IEC 18013-5 `DeviceResponse` bound to `OpenID4VPDCAPIHandover`.
+    static func buildDCAPIDeviceResponse(
+        credential: StoredCredential,
+        selectedTokens: [String],
+        origin: String,
+        nonce: String,
+        encryptionKey: PublicJWK?,
+        sign: (Data) throws -> Data
+    ) throws -> String {
+        let transcript = dcAPISessionTranscript(
+            origin: origin,
+            nonce: nonce,
+            encryptionKey: encryptionKey)
+        return try buildDeviceResponse(
+            credential: credential,
+            selectedTokens: selectedTokens,
+            sessionTranscript: transcript,
+            sign: sign)
+    }
+
+    private static func buildDeviceResponse(
+        credential: StoredCredential,
+        selectedTokens: [String],
+        sessionTranscript transcript: CBORValue,
         sign: (Data) throws -> Data
     ) throws -> String {
         guard let raw = Base64URL.decode(credential.sdJwt),
@@ -261,11 +317,6 @@ nonisolated enum MdocPresentation {
             }
         }
 
-        let transcript = sessionTranscript(
-            clientID: clientID,
-            nonce: nonce,
-            encryptionKey: encryptionKey,
-            responseURI: responseURI)
         let emptyDeviceNamespaces = CBORValue.tagged(24, .bytes(CBOREncoder.encode(.map([]))))
         let deviceAuthStructure: CBORValue = .array([
             .text("DeviceAuthentication"),

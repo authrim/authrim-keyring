@@ -25,6 +25,24 @@ nonisolated struct EUDITestStaticTrustPolicy: Sendable {
         "urn:eu.europa.ec.eudi:tax:1": .other,
     ]
 
+    private static let categoriesByDocType: [String: EUDITestMode.Category] = [
+        "eu.europa.ec.eudi.pid.1": .pid,
+        "eu.europa.ec.eudi.ehic.1": .pubEAA,
+        "eu.europa.ec.eudi.hiid.1": .pubEAA,
+        "org.iso.18013.5.1.mDL": .other,
+        "org.iso.23220.2.photoid.1": .other,
+        "eu.europa.ec.eudi.cor.1": .other,
+        "eu.europa.ec.eudi.employee.1": .other,
+        "eu.europa.ec.eudi.iban.1": .other,
+        "eu.europa.ec.eudi.loyalty.1": .other,
+        "eu.europa.ec.eudi.msisdn.1": .other,
+        "eu.europa.ec.eudi.pda1.1": .other,
+        "eu.europa.ec.eudi.por.1": .other,
+        "eu.europa.ec.eudi.seafarer.1": .other,
+        "eu.europa.ec.eudi.tax.1": .other,
+        "org.iso.18013.5.1.reservation": .other,
+    ]
+
     // Wallet/Certificate/pidissuerca02_lu.der and pidissuerca02_eu.der in the pinned
     // reference-wallet commit. Fingerprints are checked again at every use.
     private static let luRoot = "MIIC0zCCAnmgAwIBAgIUYGz2Xxw7UFgSmRsIkFTTBclg8fcwCgYIKoZIzj0EAwMwVzEZMBcGA1UEAwwQUElEIElzc3VlciBDQSAwMjEtMCsGA1UECgwkRVVESSBXYWxsZXQgUmVmZXJlbmNlIEltcGxlbWVudGF0aW9uMQswCQYDVQQGEwJMVTAeFw0yNTA0MDkwMDA1MzlaFw0zNDA3MDYwMDA1MzhaMFcxGTAXBgNVBAMMEFBJRCBJc3N1ZXIgQ0EgMDIxLTArBgNVBAoMJEVVREkgV2FsbGV0IFJlZmVyZW5jZSBJbXBsZW1lbnRhdGlvbjELMAkGA1UEBhMCTFUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR6X1NlEGbdWUWiUrSA/YiNpcZeI95z2MglbvISRO19YUc4GvPTevbg/Fm9MekJeHqRQO4GHTlBPNGM2aiBtu5Mo4IBITCCAR0wEgYDVR0TAQH/BAgwBgEB/wIBADAfBgNVHSMEGDAWgBRcYvvRpiZ6Zz81VxQ4+AdY4Iez8DATBgNVHSUEDDAKBggrgQICAAABBzBDBgNVHR8EPDA6MDigNqA0hjJodHRwczovL3ByZXByb2QucGtpLmV1ZGl3LmRldi9jcmwvcGlkX0NBX0xVXzAyLmNybDAdBgNVHQ4EFgQUXGL70aYmemc/NVcUOPgHWOCHs/AwDgYDVR0PAQH/BAQDAgEGMF0GA1UdEgRWMFSGUmh0dHBzOi8vZ2l0aHViLmNvbS9ldS1kaWdpdGFsLWlkZW50aXR5LXdhbGxldC9hcmNoaXRlY3R1cmUtYW5kLXJlZmVyZW5jZS1mcmFtZXdvcmswCgYIKoZIzj0EAwMDSAAwRQIgd69HgNvnIVbHg5lY2SzgExy72DUNCyi20An6OGNqWw4CIQDkDMDTmPd6p/aHAtYP8Jh7z/4Nb/09LxpNXQS72ouixA=="
@@ -40,8 +58,13 @@ nonisolated struct EUDITestStaticTrustPolicy: Sendable {
         issuer.absoluteString == Self.issuerIdentifier && Self.categoriesByVCT[vct] != nil
     }
 
+    func supportsMdoc(issuer: URL, docType: String) -> Bool {
+        issuer.absoluteString == Self.issuerIdentifier && Self.categoriesByDocType[docType] != nil
+    }
+
     func trustedRoots(issuer: URL, vct: String, now: Date) throws -> [Data] {
-        guard supports(issuer: issuer, vct: vct), let category = Self.categoriesByVCT[vct] else {
+        guard issuer.absoluteString == Self.issuerIdentifier,
+              let category = Self.categoriesByVCT[vct] ?? Self.categoriesByDocType[vct] else {
             throw WalletError.invalidIssuer("No EUDI test certificate trust policy applies to this credential.")
         }
         guard isEnabled(category) else { throw WalletError.unsupportedIssuerCertificateTrust }

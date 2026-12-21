@@ -43,11 +43,17 @@ struct HomeView: View {
         !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    private func hasCards(on page: HomePage) -> Bool {
+        (page.showsCredentials && !wallet.credentials.isEmpty)
+            || store.items.contains { page.contains($0, isFavorite: store.meta(for: $0.id).isFavorite) }
+    }
+
+    private var visiblePages: [HomePage] {
+        paging.visiblePages(hasCards: hasCards(on:))
+    }
+
     private var page: HomePage {
-        paging.page(shown: shownPage) { page in
-            (page.showsCredentials && !wallet.credentials.isEmpty)
-                || store.items.contains { page.contains($0, isFavorite: store.meta(for: $0.id).isFavorite) }
-        }
+        paging.page(shown: shownPage, in: visiblePages)
     }
 
     /// Whether credentials are listed above the cards of `shown`, or of every page when nil.
@@ -211,21 +217,21 @@ struct HomeView: View {
                     .coordinateSpace(.named(Self.listSpace))
                 }
                 .fadingAboveBottomBars()
-                .onPageSwipe(isEnabled: !isSearching) { across in
-                    if !reduceMotion { pageTurn.drag(across, from: page, in: paging, lift: neighborLift) }
+                .onPageSwipe(isEnabled: !isSearching && visiblePages.count > 1) { across in
+                    if !reduceMotion { pageTurn.drag(across, from: page, in: paging, pages: visiblePages, lift: neighborLift) }
                 } onEnd: { step in
                     if step == 0 {
                         pageTurn.springBack()
                     } else {
-                        show(paging.page(from: page, by: step), isAfter: step > 0, scroll: scroll)
+                        show(paging.page(from: page, by: step, in: visiblePages), isAfter: step > 0, scroll: scroll)
                     }
                 }
                 .trackingHomeTitle(titleScroll)
                 // Above the bottom bar, within reach of the thumb that swipes.
                 .pageBar {
-                    if !isSearching {
-                        HomePageBar(pages: paging.pages, current: pageTurn.markedPage(page)) { newPage in
-                            let pages = paging.pages
+                    if !isSearching && visiblePages.count > 1 {
+                        HomePageBar(pages: visiblePages, current: pageTurn.markedPage(page)) { newPage in
+                            let pages = visiblePages
                             show(newPage, isAfter: (pages.firstIndex(of: newPage) ?? 0) > (pages.firstIndex(of: page) ?? 0), scroll: scroll)
                         }
                         .padding(.horizontal)

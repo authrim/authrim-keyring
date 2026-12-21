@@ -167,6 +167,12 @@ struct HAIPPresentationView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                if let detail = error.detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
                 if error.canRetry {
                     Button("Try Again") { Task { await flow.retry(using: wallet) } }
                         .buttonStyle(.borderedProminent)

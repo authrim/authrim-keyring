@@ -392,6 +392,25 @@ nonisolated struct EUDITestIssuerCertificateTrustSource: IssuerCertificateTrustS
             (Self.allowedVCTs.contains(vct) || staticTestPolicy?.supports(issuer: issuer, vct: vct) == true)
     }
 
+    func supportsMdoc(issuer: URL, docType: String) -> Bool {
+        issuer.absoluteString == Self.issuerIdentifier &&
+            staticTestPolicy?.supportsMdoc(issuer: issuer, docType: docType) == true
+    }
+
+    func prepareMdoc(issuer: URL, docType: String) async throws {
+        guard let staticTestPolicy, supportsMdoc(issuer: issuer, docType: docType) else {
+            throw WalletError.unsupportedIssuerCertificateTrust
+        }
+        _ = try staticTestPolicy.trustedRoots(issuer: issuer, vct: docType, now: now())
+    }
+
+    func trustedRootsForMdoc(for chainDER: [Data], issuer: URL, docType: String) async throws -> [Data] {
+        guard let staticTestPolicy, supportsMdoc(issuer: issuer, docType: docType), (1...8).contains(chainDER.count) else {
+            throw WalletError.invalidIssuer("No EUDI test certificate trust policy applies to this credential.")
+        }
+        return try staticTestPolicy.trustedRoots(issuer: issuer, vct: docType, now: now())
+    }
+
     func prepare(issuer: URL, vct: String) async throws {
         guard supports(issuer: issuer, vct: vct) else {
             throw WalletError.invalidIssuer("No EUDI test certificate trust policy applies to this credential.")

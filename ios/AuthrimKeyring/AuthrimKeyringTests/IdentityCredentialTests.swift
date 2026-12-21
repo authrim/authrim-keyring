@@ -174,9 +174,11 @@ struct IdentityCredentialTests {
         let source = AuthrimCATrustSource(roots: [Data([1])])
         #expect(source.supports(issuer: Self.issuer, vct: AuthrimCATrustSource.identityVCT))
         #expect(source.supports(issuer: Self.issuer, vct: AuthrimCATrustSource.adminVCT))
+        #expect(source.supportsMdoc(issuer: Self.issuer, docType: AuthrimCATrustSource.mdlDocType))
         #expect(!source.supports(issuer: Self.issuer, vct: "urn:authrim:credentials:age-verification:v1"))
         #expect(AuthrimCATrustSource.identityVCT != AuthrimCATrustSource.adminVCT)
         #expect(!AuthrimCATrustSource(roots: []).supports(issuer: Self.issuer, vct: AuthrimCATrustSource.identityVCT))
+        #expect(!AuthrimCATrustSource(roots: []).supportsMdoc(issuer: Self.issuer, docType: AuthrimCATrustSource.mdlDocType))
     }
 
     @Test func anIdentityCredentialNeverConfirmsAnIssuer() {
@@ -259,12 +261,25 @@ final class FlakyDeleteStore: CredentialStore, @unchecked Sendable {
 
     @Test func theEUDITestEntryIsAnOrdinaryOfferShownOnlyWhileItsTestModeIsOn() throws {
         #expect(TestIssuerEntry.available(isEnabled: { _ in false }).isEmpty)
-        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pid }) == [.eudiPID])
-        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pubEAA }).map(\.id) == ["eudi-ehic", "eudi-hiid"])
-        #expect(TestIssuerEntry.available(isEnabled: { _ in true }).count == 11)
-        #expect(Set(TestIssuerEntry.eudi.map(\.id)).count == 11)
-        #expect(Set(TestIssuerEntry.eudi.map(\.configurationId)).count == 11)
+        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pid }).map(\.id) == ["eudi-pid", "eudi-mdoc-pid"])
+        #expect(TestIssuerEntry.available(isEnabled: { $0 == .pubEAA }).map(\.id) == ["eudi-ehic", "eudi-hiid", "eudi-mdoc-ehic", "eudi-mdoc-hiid"])
+        #expect(TestIssuerEntry.available(isEnabled: { _ in true }).count == 26)
+        #expect(Set(TestIssuerEntry.eudi.map(\.id)).count == 26)
+        #expect(Set(TestIssuerEntry.eudi.map(\.configurationId)).count == 26)
+        #expect(Set(TestIssuerEntry.eudi.map(\.name)) == ["EUDI reference issuer (SD-JWT)", "EUDI reference issuer (mdoc)"])
         for entry in TestIssuerEntry.eudi { #expect(entry.offer != nil) }
+        let policy = EUDITestStaticTrustPolicy(isEnabled: { _ in true })
+        let eudiURL = try #require(URL(string: "https://issuer.eudiw.dev"))
+        let now = Date(timeIntervalSince1970: 1_794_182_400)
+        #expect(policy.supportsMdoc(issuer: eudiURL, docType: "eu.europa.ec.eudi.pid.1"))
+        #expect(try policy.trustedRoots(issuer: eudiURL, vct: "eu.europa.ec.eudi.pid.1", now: now).count == 2)
+        let trustSource = EUDITestIssuerCertificateTrustSource(staticTestPolicy: policy, now: { now })
+        #expect(trustSource.supportsMdoc(issuer: eudiURL, docType: "eu.europa.ec.eudi.pid.1"))
+        for doctype in ["eu.europa.ec.eudi.ehic.1", "eu.europa.ec.eudi.hiid.1", "org.iso.18013.5.1.mDL", "org.iso.23220.2.photoid.1"] {
+            #expect(policy.supportsMdoc(issuer: eudiURL, docType: doctype))
+            #expect(trustSource.supportsMdoc(issuer: eudiURL, docType: doctype))
+            #expect(try policy.trustedRoots(issuer: eudiURL, vct: doctype, now: now).count == 1)
+        }
         let offer = try #require(TestIssuerEntry.eudiPID.offer)
         guard case .inline(let data)? = try? CredentialOfferParser.source(of: offer) else {
             Issue.record("not an inline offer")

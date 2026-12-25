@@ -6,6 +6,8 @@
 	<string>$(KEYRING_APP_GROUP)</string>
 	<key>AUTHRIM_ROOT_1</key>
 	<string>$(AUTHRIM_ROOT_1)</string>
+	<key>AUTHRIM_ROOT_2</key>
+	<string>$(AUTHRIM_ROOT_2)</string>
 	<key>EXAppExtensionAttributes</key>
 	<dict>
 		<key>EXExtensionPointIdentifier</key>

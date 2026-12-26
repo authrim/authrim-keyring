@@ -145,6 +145,7 @@ struct DCAPIPresentationView: View {
         let roots: [Data] = [
             Bundle.main.object(forInfoDictionaryKey: "AUTHRIM_ROOT_1") as? String,
             Bundle.main.object(forInfoDictionaryKey: "AUTHRIM_ROOT_2") as? String,
+            Bundle.main.object(forInfoDictionaryKey: "AUTHRIM_ROOT_3") as? String,
         ]
         .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty && !$0.contains("$(") }

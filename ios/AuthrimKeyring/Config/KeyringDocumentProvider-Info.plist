@@ -8,6 +8,8 @@
 	<string>$(AUTHRIM_ROOT_1)</string>
 	<key>AUTHRIM_ROOT_2</key>
 	<string>$(AUTHRIM_ROOT_2)</string>
+	<key>AUTHRIM_ROOT_3</key>
+	<string>$(AUTHRIM_ROOT_3)</string>
 	<key>EXAppExtensionAttributes</key>
 	<dict>
 		<key>EXExtensionPointIdentifier</key>

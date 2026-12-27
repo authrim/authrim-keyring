@@ -63,6 +63,7 @@
 	<array>
 		<string>$(AUTHRIM_ROOT_1)</string>
 		<string>$(AUTHRIM_ROOT_2)</string>
+		<string>$(AUTHRIM_ROOT_3)</string>
 	</array>
 	<key>AuthrimConsoleHosts</key>
 	<array>

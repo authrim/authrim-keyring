@@ -156,14 +156,15 @@ struct HAIPPresentationView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .failed(let error, _):
+            let copy = Self.errorCopy(for: error)
             VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 44))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Text("Request Rejected")
+                Text(copy.title)
                     .font(.headline)
-                Text(error.message)
+                Text(copy.message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -253,6 +254,51 @@ struct HAIPPresentationView: View {
             } footer: {
                 Text("Only the listed claims will be shared with \(request.verifierHost).")
             }
+        }
+    }
+
+    private static func errorCopy(for error: WalletError) -> (title: LocalizedStringKey, message: LocalizedStringKey) {
+        switch error {
+        case .notAPresentationRequest:
+            return (
+                "Invalid Presentation Request",
+                "This link does not contain a valid credential presentation request."
+            )
+        case .untrustedVerifier:
+            return (
+                "Request Rejected",
+                "The verifier could not be verified, so nothing was sent."
+            )
+        case .invalidRequest:
+            return (
+                "Request Rejected",
+                "The presentation request is malformed or has expired."
+            )
+        case .noMatchingCredential:
+            return (
+                "No Matching Credential",
+                "You do not have a credential on this iPhone that satisfies this request."
+            )
+        case .credentialStatus(let status):
+            switch status {
+            case .suspended:
+                return (
+                    "Credential Suspended",
+                    "The credential that answers this request is currently suspended by its issuer, so Keyring did not use it."
+                )
+            default:
+                return (
+                    "Credential Revoked",
+                    "The credential that answers this request has been revoked by its issuer, so Keyring did not use it."
+                )
+            }
+        case .presentationRefused:
+            return (
+                "Presentation Not Accepted",
+                "The verifier did not accept the presentation response. Start a new request and try again."
+            )
+        default:
+            return (error.title, error.message)
         }
     }
 }

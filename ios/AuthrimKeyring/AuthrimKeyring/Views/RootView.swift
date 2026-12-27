@@ -18,11 +18,18 @@ struct RootView: View {
         !hasCompletedOnboarding && !appLock.isEnabled && appLock.canUseDeviceAuthentication
     }
 
+    /// Whether the lock takes the screens away. While the system sign-in page is open they stay,
+    /// under the cover window (which is modal for VoiceOver too): removing them would close that
+    /// page and leave the issuance waiting for an answer that cannot come.
+    private var lockRemovesContent: Bool {
+        appLock.isLocked && !AuthorizationActivity.shared.isActive
+    }
+
     var body: some View {
         Group {
             // Removing the list while locked also dismisses any sheet it presented
             // and keeps codes out of reach of VoiceOver.
-            if appLock.isLocked {
+            if lockRemovesContent {
                 // The cover window appears a moment after launch; until then this
                 // continues the launch screen instead of a blank one.
                 CoverView()
@@ -46,8 +53,17 @@ struct RootView: View {
         // A credential offer opened from a link waits here until the app is unlocked.
         .onOpenURL { wallet.handle(url: $0) }
         // In Demo Mode what arrives would go with the made-up cards, so it is not taken.
-        .sheet(item: unlockedOffer) { offer in
-            if isDemoModeOn { DemoModeAddNotice() } else { CredentialOfferSheet(offer: offer.text) }
+        .sheet(item: unlockedOffer, onDismiss: wallet.incomingOfferSheetDidDismiss) { offer in
+            if isDemoModeOn {
+                DemoModeAddNotice()
+            } else if let flow = wallet.incomingOfferFlow {
+                CredentialOfferSheet(flow: flow)
+            } else {
+                CredentialOfferSheet(offer: offer.text)
+            }
+        }
+        .sheet(item: unlockedPresentation) { request in
+            if isDemoModeOn { DemoModeAddNotice() } else { PresentationSheet(link: request.text) }
         }
         .sheet(item: unlockedCredentialImport) { request in
             if isDemoModeOn {
@@ -59,7 +75,9 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
+                // Keep the offer and its progress, but require the transaction code again after unlock.
                 appLock.lock()
+                wallet.suspendIncomingOfferForBackground(removesAddAccountSheet: appLock.isEnabled)
             case .active:
                 // Picks up accounts that iCloud Keychain synced while the app was away.
                 store.load()
@@ -74,8 +92,24 @@ struct RootView: View {
     /// The pending credential offer, but only while the app is unlocked.
     private var unlockedOffer: Binding<IncomingOffer?> {
         Binding(
-            get: { appLock.isLocked || needsUnlockSetup ? nil : wallet.incomingOffer },
-            set: { wallet.incomingOffer = $0 }
+            get: { lockRemovesContent || needsUnlockSetup || wallet.cameraOfferWaitsForAddSheet ? nil : wallet.incomingOffer },
+            set: { value in
+                if let value {
+                    wallet.incomingOffer = value
+                } else if !appLock.isLocked && scenePhase == .active && !needsUnlockSetup
+                            && !wallet.cameraOfferWaitsForAddSheet {
+                    // A user dismissal closes the offer; the app lock's temporary dismissal does not.
+                    wallet.closeIncomingOffer()
+                }
+            }
+        )
+    }
+
+    /// The pending presentation request, but only while the app is unlocked.
+    private var unlockedPresentation: Binding<IncomingOffer?> {
+        Binding(
+            get: { appLock.isLocked || needsUnlockSetup ? nil : wallet.incomingPresentation },
+            set: { wallet.incomingPresentation = $0 }
         )
     }
 

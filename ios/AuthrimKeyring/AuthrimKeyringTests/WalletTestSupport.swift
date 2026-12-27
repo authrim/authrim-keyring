@@ -1,6 +1,11 @@
 import CryptoKit
 import Foundation
+import Testing
 @testable import AuthrimKeyring
+
+/// The suites that share `StubURLProtocol`'s registry: nested here so they never run in parallel
+/// with each other (`.serialized` applies to every suite inside).
+@Suite(.serialized) enum StubbedNetworkTests {}
 
 /// Routes every request of a `WalletHTTP` to a handler keyed by "METHOD url".
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
@@ -88,6 +93,37 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// The same registry answered in-process, with no URLSession or URLProtocol in between. For
+    /// HTTP answers only: it skips `WalletHTTP`'s transport-error mapping, the size limit and the
+    /// 3xx check, so transport failures (`failWith`) and redirects are refused here; tests of those
+    /// keep using the URLProtocol path.
+    static func respond(to request: URLRequest) throws -> WalletHTTPResponse {
+        let key = "\(request.httpMethod ?? "GET") \(request.url?.absoluteString ?? "")"
+        lock.lock()
+        seen.append(request)
+        if let url = request.url?.absoluteString, let body = request.httpBody { bodies[url] = body }
+        let handler = handlers[key]
+        lock.unlock()
+        guard let handler else { throw URLError(.resourceUnavailable) }
+        let reply = handler(request)
+        precondition(reply.failWith == nil && reply.redirectTo == nil,
+                     "inProcessStub answers HTTP replies only; use the URLProtocol path for failures and redirects")
+        func header(_ name: String) -> String? {
+            reply.headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+        }
+        return WalletHTTPResponse(
+            status: reply.status, data: reply.body, dpopNonce: header("DPoP-Nonce"),
+            wwwAuthenticate: header("WWW-Authenticate"),
+            clientAttestationChallenge: header("OAuth-Client-Attestation-Challenge"))
+    }
+}
+
+extension WalletHTTP {
+    /// A `WalletHTTP` that answers from `StubURLProtocol`'s registry without a URLSession.
+    static func inProcessStub() -> WalletHTTP {
+        WalletHTTP(testResponse: { try StubURLProtocol.respond(to: $0) })
+    }
 }
 
 /// A holder key held in memory, standing in for the Secure Enclave.
@@ -104,17 +140,28 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
     func loadAll() throws -> [StoredCredential] { items }
     func save(_ credential: StoredCredential) throws {
         if failSave { throw WalletError.storage("full") }
-        items.append(credential)
+        // Like the Keychain store: saving an item that exists replaces it.
+        if let index = items.firstIndex(where: { $0.id == credential.id }) { items[index] = credential } else { items.append(credential) }
     }
     func delete(_ credential: StoredCredential) throws { items.removeAll { $0.id == credential.id } }
 }
 
-final class Box<T>: @unchecked Sendable { var value: T; init(_ value: T) { self.value = value } }
+nonisolated final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T
+
+    init(_ value: T) { stored = value }
+
+    var value: T {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+    }
+}
 
 /// Builds the issuer side: metadata documents and SD-JWT VCs signed with a software key.
 struct TestIssuer {
-    static let base = "https://issuer.example.com"
-    static let vct = "https://issuer.example.com/vct/admin-credential"
+    nonisolated static let base = "https://issuer.example.com"
+    nonisolated static let vct = "https://issuer.example.com/vct/admin-credential"
     let issuerKey = P256.Signing.PrivateKey()
     let kid = "key-1"
 
@@ -161,7 +208,8 @@ struct TestIssuer {
 
     static func serverMetadata(issuer: String = base + "/vci", tokenEndpoint: String = base + "/vci/token") -> [String: Any] {
         ["issuer": issuer, "token_endpoint": tokenEndpoint,
-         "grant_types_supported": [CredentialOfferParser.preAuthorizedGrant]]
+         "grant_types_supported": [CredentialOfferParser.preAuthorizedGrant],
+         "pre-authorized_grant_anonymous_access_supported": true]
     }
 
     func jwks(issuer: String = TestIssuer.base) -> [String: Any] { ["issuer": issuer, "jwks": ["keys": [issuerJWK]]] }

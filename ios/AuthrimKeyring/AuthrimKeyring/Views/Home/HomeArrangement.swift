@@ -41,17 +41,35 @@ enum HomePaging: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Only the pages that currently have cards.
+    func visiblePages(hasCards: (HomePage) -> Bool) -> [HomePage] {
+        pages.filter(hasCards)
+    }
+
+    /// The page to show from `available`: the one last shown if it is available, otherwise the first available page.
+    func page(shown: String, in available: [HomePage]) -> HomePage {
+        let pool = available.isEmpty ? pages : available
+        if let page = HomePage(rawValue: shown), pool.contains(page) { return page }
+        return pool[0]
+    }
+
     /// The page to show: the one last shown (its raw value), or else the first that has cards.
     func page(shown: String, hasCards: (HomePage) -> Bool) -> HomePage {
         if let page = HomePage(rawValue: shown), pages.contains(page) { return page }
         return pages.first(where: hasCards) ?? pages[0]
     }
 
+    /// The page `step` pages along from `page` within `available`, wrapping around at either end.
+    func page(from page: HomePage, by step: Int, in available: [HomePage]) -> HomePage {
+        let pool = available.isEmpty ? pages : available
+        guard let index = pool.firstIndex(of: page) else { return pool[0] }
+        let count = pool.count
+        return pool[((index + step) % count + count) % count]
+    }
+
     /// The page `step` pages along from `page`, wrapping around at either end.
     func page(from page: HomePage, by step: Int) -> HomePage {
-        guard let index = pages.firstIndex(of: page) else { return pages[0] }
-        let count = pages.count
-        return pages[((index + step) % count + count) % count]
+        self.page(from: page, by: step, in: pages)
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A credential offer as received (OpenID4VCI 1.0 section 4.1), reduced to the pre-authorized code grant.
+/// A credential offer as received (OpenID4VCI 1.0 section 4.1).
 nonisolated struct ParsedOffer: Sendable, Equatable {
     struct TransactionCode: Sendable, Equatable {
         var inputMode: String?
@@ -8,15 +8,32 @@ nonisolated struct ParsedOffer: Sendable, Equatable {
         var description: String?
     }
 
+    enum Grant: Sendable, Equatable {
+        case preAuthorized(code: String, transactionCode: TransactionCode?, authorizationServer: String?)
+        case authorizationCode(issuerState: String?, authorizationServer: String?)
+
+        var authorizationServer: String? {
+            switch self {
+            case .preAuthorized(_, _, let server), .authorizationCode(_, let server): server
+            }
+        }
+    }
+
     let credentialIssuer: String
     let configurationIds: [String]
-    let preAuthorizedCode: String
-    let transactionCode: TransactionCode?
-    let authorizationServer: String?
+    let grant: Grant
+
+    var preAuthorizedCode: String? {
+        if case .preAuthorized(let code, _, _) = grant { code } else { nil }
+    }
+    var transactionCode: TransactionCode? {
+        if case .preAuthorized(_, let code, _) = grant { code } else { nil }
+    }
+    var authorizationServer: String? { grant.authorizationServer }
 }
 
 nonisolated enum CredentialOfferParser {
-    static let scheme = "openid-credential-offer"
+    static let schemes: Set<String> = ["openid-credential-offer", "haip-vci"]
     static let preAuthorizedGrant = "urn:ietf:params:oauth:grant-type:pre-authorized_code"
     static let maxInputLength = 8 * 1024
 
@@ -26,12 +43,12 @@ nonisolated enum CredentialOfferParser {
         case inline(Data)
     }
 
-    /// Reads the `openid-credential-offer://` link (exactly one of `credential_offer_uri` or `credential_offer`).
+    /// Reads an OpenID4VCI or HAIP offer link (exactly one of `credential_offer_uri` or `credential_offer`).
     static func source(of text: String) throws -> Source {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= maxInputLength,
               let components = URLComponents(string: trimmed),
-              components.scheme?.lowercased() == scheme
+              let scheme = components.scheme?.lowercased(), schemes.contains(scheme)
         else { throw WalletError.notAnOffer }
 
         let items = components.queryItems ?? []
@@ -51,25 +68,43 @@ nonisolated enum CredentialOfferParser {
         guard data.count <= WalletHTTP.jsonLimit,
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let issuer = object["credential_issuer"] as? String,
-              let ids = object["credential_configuration_ids"] as? [String], !ids.isEmpty, ids.count <= 32
+              let ids = object["credential_configuration_ids"] as? [String], !ids.isEmpty, ids.count <= 32,
+              ids.allSatisfy({ !$0.isEmpty }), Set(ids).count == ids.count
         else { throw WalletError.notAnOffer }
 
-        guard let grants = object["grants"] as? [String: Any],
-              let grant = grants[preAuthorizedGrant] as? [String: Any],
-              let code = grant["pre-authorized_code"] as? String, !code.isEmpty
-        else { throw WalletError.invalidIssuer("The offer has no pre-authorized code grant.") }
-
-        var transactionCode: ParsedOffer.TransactionCode?
-        if let raw = grant["tx_code"] {
-            guard let txObject = raw as? [String: Any] else { throw WalletError.notAnOffer }
-            transactionCode = .init(
-                inputMode: txObject["input_mode"] as? String,
-                length: txObject["length"] as? Int,
-                description: txObject["description"] as? String)
+        guard let grants = object["grants"] as? [String: Any] else { throw WalletError.notAnOffer }
+        let selectedGrant: ParsedOffer.Grant
+        if let raw = grants[preAuthorizedGrant] {
+            guard let grant = raw as? [String: Any],
+                  let code = grant["pre-authorized_code"] as? String, !code.isEmpty,
+                  grant["authorization_server"] == nil || grant["authorization_server"] is String
+            else { throw WalletError.notAnOffer }
+            var transactionCode: ParsedOffer.TransactionCode?
+            if let raw = grant["tx_code"] {
+                guard let txObject = raw as? [String: Any] else { throw WalletError.notAnOffer }
+                transactionCode = .init(
+                    inputMode: txObject["input_mode"] as? String,
+                    length: txObject["length"] as? Int,
+                    description: txObject["description"] as? String)
+            }
+            selectedGrant = .preAuthorized(
+                code: code, transactionCode: transactionCode,
+                authorizationServer: grant["authorization_server"] as? String)
+        } else if let raw = grants["authorization_code"] {
+            guard let grant = raw as? [String: Any],
+                  grant["issuer_state"] == nil || grant["issuer_state"] is String,
+                  grant["authorization_server"] == nil || grant["authorization_server"] is String
+            else { throw WalletError.notAnOffer }
+            let state = grant["issuer_state"] as? String
+            guard state.map({ $0.utf8.count <= 8 * 1024 }) ?? true else {
+                throw WalletError.notAnOffer
+            }
+            selectedGrant = .authorizationCode(
+                issuerState: state, authorizationServer: grant["authorization_server"] as? String)
+        } else {
+            throw WalletError.unsupportedGrant
         }
-        return ParsedOffer(
-            credentialIssuer: issuer, configurationIds: ids, preAuthorizedCode: code,
-            transactionCode: transactionCode, authorizationServer: grant["authorization_server"] as? String)
+        return ParsedOffer(credentialIssuer: issuer, configurationIds: ids, grant: selectedGrant)
     }
 
     /// Resolves the scanned text into an offer, fetching `credential_offer_uri` when that is the form.

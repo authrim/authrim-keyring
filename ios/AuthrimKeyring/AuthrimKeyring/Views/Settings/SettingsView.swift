@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @Environment(WallpaperStore.self) private var wallpaper
+    @Environment(DeveloperIssuersModel.self) private var developerIssuers: DeveloperIssuersModel?
     @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
     @AppStorage(DemoMode.key) private var isDemoModeOn = false
     @State private var isConfirmingDeleteAll = false
@@ -133,6 +134,28 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("Shows made-up passkeys, codes and credentials in place of yours, to show the app to someone. Your own are kept as they are. While it is on, adding, sync and backups are turned off.")
+                }
+
+                // Always there: the test-issuer switches live in it even when this build has no
+                // wallet provider and so no issuer of your own can be added.
+                do {
+                    Section {
+                        NavigationLink {
+                            if developerIssuers != nil {
+                                DeveloperSettingsView()
+                            } else {
+                                Form { EUDITestSettingsSection() }
+                                    .navigationTitle("Developer")
+                                    .navigationBarTitleDisplayMode(.inline)
+                            }
+                        } label: {
+                            Label("Developer", systemImage: "hammer")
+                        }
+                        // It changes which issuers the user's own wallet accepts.
+                        .disabled(isDemoModeOn)
+                    } footer: {
+                        Text("Add your own Authrim deployment as a credential issuer, or turn on test issuers, to try Keyring with them.")
+                    }
                 }
             }
             .navigationTitle("Settings")

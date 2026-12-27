@@ -6,13 +6,16 @@ import UniformTypeIdentifiers
 /// Entry point for adding a TOTP account by camera, photo or manual entry.
 struct AddAccountView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(WalletModel.self) private var wallet
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
     @State private var candidate: OTPAccount?
-    /// A credential offer the camera found; handed to the wallet instead of the one-time code flow.
-    @State private var credentialOffer: IncomingOffer?
+    /// Stops the camera from handing off the same offer again while this sheet closes.
+    @State private var handedOffCredentialOffer = false
+    @State private var presentationRequest: IncomingOffer?
     @State private var isEnteringManually = false
+    @State private var isChoosingIdentityIssuer = false
     @State private var photoItem: PhotosPickerItem?
     @State private var isPickingPhoto = false
     @State private var isImportingPhoto = false
@@ -66,6 +69,17 @@ struct AddAccountView: View {
                         Label("Enter Setup Key", systemImage: "keyboard")
                             .frame(maxWidth: .infinity)
                     }
+                    // Only where HAIP is set up: there is no offer link for this credential.
+                    if !wallet.identityCredentialIssuers.isEmpty
+                        || !wallet.testIssuerEntries.isEmpty
+                        || !wallet.walletInitiatedShortcuts.isEmpty {
+                        Button {
+                            isChoosingIdentityIssuer = true
+                        } label: {
+                            Label("Get an Identity Credential", systemImage: "person.text.rectangle")
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                     Menu {
                         Button("Choose File", systemImage: "folder") { isChoosingFile = true }
                         Button("Paste from Clipboard", systemImage: "doc.on.clipboard") { importClipboard() }
@@ -90,11 +104,14 @@ struct AddAccountView: View {
             .navigationDestination(item: $candidate) { account in
                 ConfirmAccountView(candidate: account) { dismiss() }
             }
-            .navigationDestination(item: $credentialOffer) { offer in
-                CredentialOfferView(offer: offer.text) { dismiss() }
+            .navigationDestination(item: $presentationRequest) { request in
+                PresentationView(link: request.text) { dismiss() }
             }
             .navigationDestination(isPresented: $isEnteringManually) {
                 ManualEntryView { dismiss() }
+            }
+            .navigationDestination(isPresented: $isChoosingIdentityIssuer) {
+                IdentityCredentialIssuersView { dismiss() }
             }
             .navigationDestination(isPresented: $isShowingImported) {
                 if let imported {
@@ -192,8 +209,8 @@ struct AddAccountView: View {
 
     /// Scanning pauses while another screen, alert or photo import is in progress.
     private var isScanning: Bool {
-        candidate == nil && credentialOffer == nil && !isEnteringManually && errorMessage == nil
-            && !isPickingPhoto && !isImportingPhoto && !isShowingImported && !isChoosingFile && !isReadingImport
+        candidate == nil && !handedOffCredentialOffer && presentationRequest == nil && !isEnteringManually && errorMessage == nil
+            && !isChoosingIdentityIssuer && !isPickingPhoto && !isImportingPhoto && !isShowingImported && !isChoosingFile && !isReadingImport
             && !isHandingOffSignIn && !isShowingCameraHint
     }
 
@@ -215,14 +232,20 @@ struct AddAccountView: View {
     }
 
     private func handle(_ payload: String) {
-        guard candidate == nil, credentialOffer == nil, !isEnteringManually, errorMessage == nil, !isShowingImported,
+        guard candidate == nil, !handedOffCredentialOffer, presentationRequest == nil, !isEnteringManually, errorMessage == nil, !isShowingImported,
               !isHandingOffSignIn, !isShowingCameraHint else { return }
         if let url = HybridSignInLink.url(from: payload) {
             if url != handedOffSignIn { handOffSignIn(url) }
             return
         }
         if CredentialOfferLink.isOffer(payload) {
-            credentialOffer = IncomingOffer(text: payload)
+            handedOffCredentialOffer = true
+            wallet.receiveCameraOffer(payload)
+            dismiss()
+            return
+        }
+        if PresentationLink.isRequest(payload) || HAIPLoginLink.isLoginLink(payload) {
+            presentationRequest = IncomingOffer(text: payload)
             return
         }
         if GoogleAuthMigration.isMigrationURI(payload) {

@@ -1,6 +1,189 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Revoked by the issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元により失効されています" } } }
+    },
+    "Suspended by the issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元により一時停止されています" } } }
+    },
+    "Keyring does not use this credential to sign in or answer requests. You can remove it below." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "Keyring はこの資格情報をサインインやリクエストへの応答には使いません。下から削除できます。" } } }
+    },
+    "Keyring does not use this credential to sign in or answer requests while it is suspended." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "一時停止されている間、Keyring はこの資格情報をサインインやリクエストへの応答には使いません。" } } }
+    },
+    "The issuer’s status for this credential could not be checked recently." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この資格情報の状態を発行元に最近確認できていません。" } } }
+    },
+    "Credential Revoked by the Issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報は発行元により失効されています" } } }
+    },
+    "Credential Suspended by the Issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報は発行元により一時停止されています" } } }
+    },
+    "The issuer has revoked the credential on this iPhone that answers this request, so Keyring did not use it. Issue a new one in the admin console, and remove the revoked one if you no longer need it." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このリクエストに使える、この iPhone 内の資格情報は発行元により失効されているため、Keyring は使いませんでした。管理コンソールで新しい資格情報を発行し、不要になった失効済みのものは削除してください。" } } }
+    },
+    "The issuer has suspended the credential on this iPhone that answers this request, so Keyring did not use it. It can be used again if the issuer lifts the suspension." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このリクエストに使える、この iPhone 内の資格情報は発行元により一時停止されているため、Keyring は使いませんでした。発行元が停止を解除すれば再び使えます。" } } }
+    },
+    "Ask the issuer or offer provider for a credential offer with a supported grant." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "対応する認可方式の資格情報オファーを発行元または提供元に依頼してください。" } } }
+    },
+    "Authorization Was Not Completed" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "認可が完了しませんでした" } } }
+    },
+    "Continue to Issuer" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元へ進む" } } }
+    },
+    "The issuer rejected or expired this offer. Ask the issuer or offer provider for a new offer, then scan it again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元がこのオファーを拒否したか、有効期限が切れています。発行元または提供元に新しいオファーを依頼し、もう一度読み取ってください。" } } }
+    },
+    "This Offer Uses an Unsupported Grant" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このオファーの認可方式には対応していません" } } }
+    },
+    "You can return to the issuer and try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元の認可画面に戻って、もう一度お試しください。" } } }
+    },
+    "Check the Transaction Code" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "トランザクションコードを確認してください" } } }
+    },
+    "EUDI test issuer: the public test attestation service does not verify this iPhone's Secure Enclave properties. Use this offer for interoperability testing only." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "EUDI テスト用発行者: 公開テスト用アテステーションサービスは、この iPhone の Secure Enclave の特性を検証しません。このオファーは相互運用テストにのみ使用してください。" } } }
+    },
+    "Issuer Certificate Trust Is Unavailable" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行者の証明書を信頼できません" } } }
+    },
+    "The transaction code was incorrect. Check it and try again with this offer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "トランザクションコードが違います。確認して、このオファーでもう一度お試しください。" } } }
+    },
+    "This Issuer Requires Credential Encryption" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行者は資格情報の暗号化を要求しています" } } }
+    },
+    "This issuer requires a trusted certificate provider that Keyring does not have. The one-time code was not used. Contact the issuer or offer provider." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元の証明書を検証するための信頼設定が Keyring にありません。ワンタイムコードは使用していません。発行元またはオファーの提供元にお問い合わせください。" } } }
+    },
+    "This issuer requires credential encryption that Keyring cannot provide yet. The one-time code was not used." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行者は資格情報の暗号化を要求していますが、Keyring はまだ対応していません。ワンタイムコードは使用していません。" } } }
+    },
+    "This Issuer Requires Key Attestation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この発行者は鍵のアテステーションを要求しています"
+          }
+        }
+      }
+    },
+    "This issuer requires key attestation that Keyring cannot provide yet. The one-time code was not used." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この発行者は鍵のアテステーションを要求していますが、Keyringはまだ提供できません。ワンタイムコードは使用していません。"
+          }
+        }
+      }
+    },
+    "%lld saved from %@" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "%2$@ から %1$lld 件保存しました" } } }
+    },
+    "%lld selected. Keyring sends a separate request for each credential." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "%lld 件を選択中です。資格情報ごとに別の要求を送信します。" } } }
+    },
+    "Authorization server" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "認可サーバー" } } }
+    },
+    "Compare this code with the issuing service if it shows one." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行サービスにコードが表示されている場合は、このコードと照合してください。" } } }
+    },
+    "Could not receive %@. %@ A new offer is needed for the remaining credentials." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ を受け取れませんでした。%2$@ 残りの資格情報には新しいオファーが必要です。" } } }
+    },
+    "Credentials Received" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報を受け取りました" } } }
+    },
+    "Credentials to Receive" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "受け取る資格情報" } } }
+    },
+    "Double tap to change selection" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "ダブルタップで選択を切り替えます" } } }
+    },
+    "Enter the %lld-character code supplied with this offer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このオファーと一緒に案内された %lld 文字のコードを入力してください。" } } }
+    },
+    "Enter the %lld-digit code supplied with this offer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このオファーと一緒に案内された %lld 桁のコードを入力してください。" } } }
+    },
+    "Enter the code supplied with this offer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このオファーと一緒に案内されたコードを入力してください。" } } }
+    },
+    "For a renewal, Keyring reuses the key already on this device so your second factor keeps working. New credentials receive separate Secure Enclave keys. You will be asked for Face ID, Touch ID or your passcode." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "更新する資格情報には、この端末の既存の鍵を再利用して二要素認証を維持します。新しい資格情報には別々の Secure Enclave の鍵を作成します。Face ID、Touch ID、またはパスコードでの確認が必要です。" } } }
+    },
+    "If the code differs, do not confirm it. Contact the issuer to check or revoke the credential." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "コードが異なる場合は確認しないでください。資格情報の確認や失効については発行者に問い合わせてください。" } } }
+    },
+    "Keyring creates a separate Secure Enclave key for each selected credential. You will be asked for Face ID, Touch ID or your passcode." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "選択した資格情報ごとに、Secure Enclave に別の鍵を作成します。Face ID、Touch ID、またはパスコードでの確認が必要です。" } } }
+    },
+    "Not selected" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "未選択" } } }
+    },
+    "Only confirm a matching code shown by the service you opened yourself for %@. Keyring will mark this issuer as confirmed by you." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "%@ のためにご自身で開いたサービスに同じコードが表示された場合だけ確認してください。Keyring はこの発行者を、あなたが確認した相手として記録します。" } } }
+    },
+    "Selected" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "選択中" } } }
+    },
+    "Some Credentials Received" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "一部の資格情報を受け取りました" } } }
+    },
+    "You can review each credential and its key confirmation code in your wallet." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報と鍵の確認コードは、それぞれウォレットで確認できます。" } } }
+    },
+    "Suggest a Password" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードを提案"
+          }
+        }
+      }
+    },
+    "This card could not be updated right now. Try again in a moment." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このカードは今は更新できません。少し待ってからもう一度お試しください。"
+          }
+        }
+      }
+    },
+    "This password is easy to guess. Use a longer one, or a suggested password." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推測されやすいパスワードです。もっと長いものか、提案されたパスワードを使ってください。"
+          }
+        }
+      }
+    },
+    "Write this password down, or save it in a password manager." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパスワードを書き留めるか、パスワード管理アプリに保存してください。"
+          }
+        }
+      }
+    },
     "“%@” codes are not supported." : {
       "localizations" : {
         "ja" : {
@@ -11,12 +194,122 @@
         }
       }
     },
+    "Admin Console Request" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールからの要求"
+          }
+        }
+      }
+    },
+    "Administrator" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者"
+          }
+        }
+      }
+    },
+    "An important operation in the admin console" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールでの重要な操作"
+          }
+        }
+      }
+    },
+    "Approve" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認"
+          }
+        }
+      }
+    },
+    "Approve the request from the Authrim admin console" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authrim 管理コンソールからの要求を承認"
+          }
+        }
+      }
+    },
+    "Approved" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認しました"
+          }
+        }
+      }
+    },
+    "Checking the request…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求を確認しています…"
+          }
+        }
+      }
+    },
     "%@-digit codes are not supported." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@桁のコードには対応していません。"
+          }
+        }
+      }
+    },
+    "Enter the two digits shown in the admin console." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールに表示された 2 桁の番号を入力してください。"
+          }
+        }
+      }
+    },
+    "Go back to the admin console. It continues on its own." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールに戻ってください。そのまま続きます。"
+          }
+        }
+      }
+    },
+    "Keyring answers only the Authrim server that issued your admin credential. This request came from somewhere else, so nothing was sent." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keyring は、管理者の資格情報を発行した Authrim サーバーにだけ応答します。この要求は別の場所から来たため、何も送っていません。"
+          }
+        }
+      }
+    },
+    "Keyring answers only the server that issued your admin credential." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keyring は、管理者の資格情報を発行したサーバーにだけ応答します。"
           }
         }
       }
@@ -128,6 +421,7 @@
       }
     },
     "A new offer is needed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -719,6 +1013,7 @@
       }
     },
     "Check that the admin console shows the same code." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1383,6 +1678,7 @@
       }
     },
     "Enter the %lld-character code shown in the admin console." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1393,6 +1689,7 @@
       }
     },
     "Enter the %lld-digit code shown in the admin console." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1403,6 +1700,7 @@
       }
     },
     "Enter the code shown in the admin console." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1693,6 +1991,7 @@
       }
     },
     "If the code differs, or the console shows no credential, someone else may have used the offer. Revoke the credential in the admin console." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1863,6 +2162,7 @@
       }
     },
     "Keyring creates a key for this credential in the Secure Enclave of this device. You will be asked for Face ID, Touch ID or your passcode." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -2122,6 +2422,16 @@
         }
       }
     },
+    "No Admin Credential for This Request" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この要求に使える管理者の資格情報がありません"
+          }
+        }
+      }
+    },
     "No Cards Tagged “%@”" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2273,6 +2583,16 @@
         }
       }
     },
+    "Number in the Admin Console" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールの番号"
+          }
+        }
+      }
+    },
     "Ocean" : {
       "localizations" : {
         "ja" : {
@@ -2355,6 +2675,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "見覚えのある発行元の資格情報だけを受け取ってください。Keyringは発行元の運営者を確認できません。"
+          }
+        }
+      }
+    },
+    "Only your admin credential’s identity is sent, signed with its key on this iPhone. You will be asked for Face ID or your passcode." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送られるのは管理者の資格情報の識別情報だけで、この iPhone にある鍵で署名します。Face ID かパスコードを求められます。"
           }
         }
       }
@@ -2739,6 +3069,16 @@
         }
       }
     },
+    "Request From" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求元"
+          }
+        }
+      }
+    },
     "Require %@" : {
       "localizations" : {
         "ja" : {
@@ -2881,6 +3221,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "セキュリティ"
+          }
+        }
+      }
+    },
+    "Server" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバー"
           }
         }
       }
@@ -3308,6 +3658,16 @@
         }
       }
     },
+    "Tenant" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テナント"
+          }
+        }
+      }
+    },
     "Text on the card switches between black and white to stay readable." : {
       "localizations" : {
         "ja" : {
@@ -3318,12 +3678,22 @@
         }
       }
     },
-    "The admin console shows the same code for this credential." : {
+    "The Admin Console Did Not Accept the Answer" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理コンソールには、この資格情報について同じコードが表示されます。"
+            "value" : "管理コンソールが応答を受け付けませんでした"
+          }
+        }
+      }
+    },
+    "If your issuer shows a confirmation code, compare it with this code before tapping Codes Match." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "発行者が確認コードを表示する場合は、このコードと一致することを確かめてから「コードが一致」をタップしてください。"
           }
         }
       }
@@ -3378,12 +3748,22 @@
         }
       }
     },
-    "The code or link does not contain a credential offer. Ask your administrator for a new one." : {
+    "The code does not contain a request from the Authrim admin console." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このコードまたはリンクには資格情報のオファーが含まれていません。管理者に新しいものを依頼してください。"
+            "value" : "このコードには、Authrim 管理コンソールからの要求が含まれていません。"
+          }
+        }
+      }
+    },
+    "The code or link does not contain a credential offer. Ask the offer provider for a new one." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコードまたはリンクには資格情報のオファーが含まれていません。提供元に新しいオファーを依頼してください。"
           }
         }
       }
@@ -3488,12 +3868,12 @@
         }
       }
     },
-    "The issued credential failed verification, so it was not saved. Create a new offer in the admin console and scan it again." : {
+    "The issued credential failed verification, so it was not saved. Ask the issuer or offer provider for a new offer, then scan it again." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "発行された資格情報の検証に失敗したため、保存されませんでした。管理コンソールで新しいオファーを作成し、もう一度読み取ってください。"
+            "value" : "発行された資格情報の検証に失敗したため、保存されませんでした。発行元またはオファーの提供元に新しいオファーを依頼し、もう一度読み取ってください。"
           }
         }
       }
@@ -3508,12 +3888,22 @@
         }
       }
     },
-    "The issuer’s information is inconsistent, so Keyring stopped. Nothing was saved. Create a new offer or contact your administrator." : {
+    "The issuer’s information is inconsistent, so Keyring stopped. Nothing was saved. Contact the issuer or offer provider." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "発行元の情報に矛盾があるため、Keyringは処理を中止しました。何も保存されていません。新しいオファーを作成するか、管理者に連絡してください。"
+            "value" : "発行元の情報に矛盾があるため、Keyring は処理を中止しました。何も保存されていません。発行元またはオファーの提供元にお問い合わせください。"
+          }
+        }
+      }
+    },
+    "The number may have been wrong, or the request expired. Start again in the admin console." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番号が違っていたか、要求の期限が切れた可能性があります。管理コンソールでもう一度始めてください。"
           }
         }
       }
@@ -3538,12 +3928,12 @@
         }
       }
     },
-    "The one-time code was already used, but the credential could not be completed. Nothing was saved. Create a new code in the admin console and scan it again." : {
+    "The one-time code was already used, but the credential could not be completed. Nothing was saved. Ask the issuer or offer provider for a new offer, then scan it again." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ワンタイムコードはすでに使用されましたが、資格情報を完了できませんでした。何も保存されていません。管理コンソールで新しいコードを作成し、もう一度読み取ってください。"
+            "value" : "ワンタイムコードはすでに使用されましたが、資格情報を受け取れませんでした。何も保存されていません。発行元またはオファーの提供元に新しいオファーを依頼し、もう一度読み取ってください。"
           }
         }
       }
@@ -3618,6 +4008,36 @@
         }
       }
     },
+    "The Request Cannot Be Answered" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この要求には応答できません"
+          }
+        }
+      }
+    },
+    "The request is malformed or has expired. Start again in the admin console." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求の形式が正しくないか、期限が切れています。管理コンソールでもう一度始めてください。"
+          }
+        }
+      }
+    },
+    "The Request Was Not Answered" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求に応答しませんでした"
+          }
+        }
+      }
+    },
     "The secret key is not valid Base32." : {
       "localizations" : {
         "ja" : {
@@ -3664,16 +4084,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このサイトが求める種類のパスキーは、Keyringでは作成できません。"
-          }
-        }
-      }
-    },
-    "The transaction code was wrong or the offer has expired. Create a new offer in the admin console and scan it again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "トランザクションコードが誤っているか、オファーの有効期限が切れています。管理コンソールで新しいオファーを作成し、もう一度読み取ってください。"
           }
         }
       }
@@ -3748,12 +4158,12 @@
         }
       }
     },
-    "This device’s key for the credential is deleted, so it can no longer be presented. Also revoke it in the admin console. This cannot be undone." : {
+    "This device’s key for the credential is deleted, so it can no longer be presented. Also revoke it with its issuer. This cannot be undone." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この資格情報用のこのデバイス上の鍵が削除されるため、資格情報を提示できなくなります。管理コンソールでも失効させてください。この操作は取り消せません。"
+            "value" : "この資格情報用のこのデバイス上の鍵が削除されるため、資格情報を提示できなくなります。発行者にも失効を依頼してください。この操作は取り消せません。"
           }
         }
       }
@@ -3778,6 +4188,16 @@
         }
       }
     },
+    "This iPhone holds no admin credential from this server. Issue one in the admin console first (My account → Authrim Keyring)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone には、このサーバーの管理者の資格情報がありません。先に管理コンソールで発行してください（マイアカウント → Authrim Keyring）。"
+          }
+        }
+      }
+    },
     "This iPhone Only" : {
       "localizations" : {
         "ja" : {
@@ -3794,6 +4214,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "資格情報のオファーではありません"
+          }
+        }
+      }
+    },
+    "This Is Not a Request from the Admin Console" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理コンソールからの要求ではありません"
           }
         }
       }
@@ -3828,12 +4258,12 @@
         }
       }
     },
-    "This offer needs the transaction code shown in the admin console." : {
+    "This offer needs the transaction code supplied by the issuer or offer provider." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このオファーには、管理コンソールに表示されるトランザクションコードが必要です。"
+            "value" : "このオファーには、発行元またはオファーの提供元から案内されたトランザクションコードが必要です。"
           }
         }
       }
@@ -3948,12 +4378,12 @@
         }
       }
     },
-    "Try again. If it still fails, create a new offer in the admin console." : {
+    "Try again. If it still fails, ask the issuer or offer provider for a new offer." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "もう一度お試しください。それでも失敗する場合は、管理コンソールで新しいオファーを作成してください。"
+            "value" : "もう一度お試しください。それでも失敗する場合は、発行元またはオファーの提供元に新しいオファーを依頼してください。"
           }
         }
       }
@@ -4028,12 +4458,32 @@
         }
       }
     },
+    "Two digits" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 桁の番号"
+          }
+        }
+      }
+    },
     "Type" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "種類"
+          }
+        }
+      }
+    },
+    "Type the number your admin console shows right now. Never type a number someone else tells you: they may be trying to use your credential." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いま管理コンソールに表示されている番号を入力してください。他人から伝えられた番号は入力しないでください。あなたの資格情報を使おうとしている可能性があります。"
           }
         }
       }
@@ -4119,11 +4569,22 @@
       }
     },
     "Use the console you signed in to yourself at %@. If the codes match, Keyring shows this issuer as confirmed by you." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "自分でサインインした %@ の管理コンソールで確かめてください。コードが一致すれば、この発行元は「あなたが確認済み」と表示されます。"
+          }
+        }
+      }
+    },
+    "Use this credential as a second factor" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この資格情報を 2 つ目の要素として使う"
           }
         }
       }
@@ -4224,6 +4685,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ウェブサイト"
+          }
+        }
+      }
+    },
+    "What You Approve" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認する内容"
           }
         }
       }
@@ -4337,6 +4808,255 @@
           }
         }
       }
+    },
+    "Renew your admin credential with the key on this iPhone." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone の鍵で、管理者の資格情報を更新します。"
+          }
+        }
+      }
+    },
+    "Request a recovery of your second factors with this credential" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この資格情報で、2 つ目の要素の復旧を申請する"
+          }
+        }
+      }
+    },
+    "Key" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵"
+          }
+        }
+      }
+    },
+    "Every administrator gets an email. After 24 hours you can complete the recovery in the admin console; your current second factors then stop working." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者全員にメールが届きます。24 時間後に管理コンソールで復旧を完了でき、完了すると今の 2 つ目の要素は使えなくなります。"
+          }
+        }
+      }
+    },
+    "%@ (second factor)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（2 つ目の要素）"
+          }
+        }
+      }
+    },
+    "Another credential on this iPhone uses the same key, so the key stays. Also revoke this credential with its issuer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone のほかの資格情報が同じ鍵を使っているので、鍵は残ります。発行者にも、この資格情報の取り消しを依頼してください。"
+          }
+        }
+      }
+    },
+    "This credential’s key is your second factor in the admin console. Once it is deleted, you cannot approve important operations with Keyring until you register a new one. This cannot be undone." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この資格情報の鍵は、管理コンソールでの 2 つ目の要素です。削除すると、新しく登録し直すまで、Keyring で重要な操作を承認できなくなります。元には戻せません。"
+          }
+        }
+      }
+    },
+    "Keyring renews your current credential with the key it already has on this device, so your second factor keeps working. You will be asked for Face ID, Touch ID or your passcode." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keyring は、この端末にある今の鍵のまま資格情報を更新するので、2 つ目の要素はそのまま使えます。Face ID、Touch ID、またはパスコードを求められます。"
+          }
+        }
+      }
+    },
+    "A stored credential could not be read, so Keyring cannot tell whether to renew it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている資格情報を読み取れなかったため、更新すべきかどうかを判断できません。"
+          }
+        }
+      }
+    },
+    "This iPhone holds more than one key for this server. Choose the one marked as a second factor before you approve. If the admin console refuses it, start again there and choose another key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone には、このサーバーの鍵が複数あります。承認する前に、「2 つ目の要素」と表示された鍵を選んでください。管理コンソールで断られたら、そこからやり直して別の鍵を選んでください。"
+          }
+        }
+      }
+    },
+    "The credential to renew was removed. Ask the issuer or offer provider for a new offer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新する資格情報が削除されました。発行元またはオファーの提供元に新しいオファーを依頼してください。"
+          }
+        }
+      }
+    },
+    "The renewed credential is for another administrator, so it was not saved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新した資格情報が別の管理者のものだったため、保存しませんでした。"
+          }
+        }
+      }
+    },
+    "EUDI Wallet (test)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EUDI Wallet（テスト）"
+          }
+        }
+      }
+    },
+    "PID" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PID（個人識別情報）"
+          }
+        }
+      }
+    },
+    "PubEAA (EHIC, Health ID)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PubEAA（EHIC・Health ID）"
+          }
+        }
+      }
+    },
+    "Other SD-JWT credentials" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他の SD-JWT 資格情報"
+          }
+        }
+      }
+    },
+    "Uses pinned certificates for the EUDI reference issuer only. The test trust policy does not verify the EUDI trusted list or certify the issuer. Certificate chains, signatures and expiry are still checked." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EUDI テスト用発行元に限定し、アプリに登録した証明書で検証します。EUDI の信頼リストや発行元の正式な認定を確認する機能ではありません。証明書チェーン、署名、有効期限は引き続き検証します。"
+          }
+        }
+      }
+    },
+    "This Issuer Does Not Offer This Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元はこの資格情報を提供していません" } } }
+    },
+    "The Issuer Is Temporarily Unavailable" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が一時的に利用できません" } } }
+    },
+    "Your Details Changed" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "登録情報が変更されました" } } }
+    },
+    "This Credential Cannot Be Issued to You" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この資格情報は発行できません" } } }
+    },
+    "This iPhone’s Key Storage Is Not Accepted" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このiPhoneの鍵の保管方法は受け付けられません" } } }
+    },
+    "The Issuer Did Not Accept the Key Proof" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が鍵の証明を受け付けませんでした" } } }
+    },
+    "This issuer does not offer this credential right now. Its organization may not have turned it on. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は現在この資格情報を提供していません。組織側で有効にしていない可能性があります。発行元に連絡してください。" } } }
+    },
+    "The issuer could not complete the request just now. Nothing was saved. Try again in a little while." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が今は処理を完了できませんでした。何も保存されていません。しばらくしてからもう一度お試しください。" } } }
+    },
+    "The details in your account changed after you agreed to share them. Nothing was saved. Start again to review the current details." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "共有に同意したあとでアカウントの情報が変更されました。何も保存されていません。最初からやり直して、最新の情報を確認してください。" } } }
+    },
+    "Your account cannot receive this credential right now. Nothing was saved. Contact the issuer to find out why." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "お使いのアカウントは今この資格情報を受け取れません。何も保存されていません。理由は発行元に問い合わせてください。" } } }
+    },
+    "The issuer requires the key to be stored more securely than this iPhone can provide. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元は、このiPhoneが提供できるより安全な鍵の保管を求めています。何も保存されていません。" } } }
+    },
+    "The issuer did not accept the proof made with this iPhone’s key. Nothing was saved. Try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元が、このiPhoneの鍵で作成した証明を受け付けませんでした。何も保存されていません。もう一度お試しください。" } } }
+    },
+    "The Credential Could Not Be Received" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "資格情報を受け取れませんでした" } } }
+    },
+    "Sign-in or approval was not completed. Nothing was saved. You can try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "サインインまたは承認が完了しませんでした。何も保存されていません。もう一度お試しください。" } } }
+    },
+    "This issuer requires key attestation that Keyring cannot provide yet. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringがまだ提供できない鍵の証明を求めています。何も保存されていません。" } } }
+    },
+    "This issuer requires credential encryption that Keyring cannot provide yet. Nothing was saved." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringがまだ提供できない資格情報の暗号化を求めています。何も保存されていません。" } } }
+    },
+    "This issuer requires a trusted certificate provider that Keyring does not have. Nothing was saved. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "この発行元は、Keyringにない信頼できる証明書の提供元を求めています。何も保存されていません。発行元に連絡してください。" } } }
+    },
+    "The issuer’s information is inconsistent, so Keyring stopped. Nothing was saved. Contact the issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元の情報に矛盾があるため、Keyringは処理を中止しました。何も保存されていません。発行元に連絡してください。" } } }
+    },
+    "The issuer finished signing you in but did not complete the credential. Nothing was saved. Start again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元でのサインインは完了しましたが、資格情報は完成しませんでした。何も保存されていません。最初からやり直してください。" } } }
+    },
+    "The issued credential failed verification, so it was not saved. Try again, or contact the issuer if it keeps happening." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行された資格情報の検証に失敗したため、保存しませんでした。もう一度お試しください。繰り返し起きる場合は発行元に連絡してください。" } } }
+    },
+    "The credential could not be saved on this iPhone. Try again." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "このiPhoneに資格情報を保存できませんでした。もう一度お試しください。" } } }
+    },
+    "Getting this credential again from the same issuer replaces this one." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "同じ発行元からこの資格情報をもう一度受け取ると、この資格情報は置き換えられます。" } } }
+    },
+    "Get an Identity Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "本人確認の資格情報を取得" } } }
+    },
+    "Identity Credential" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "本人確認の資格情報" } } }
+    },
+    "Added in Developer Settings" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "開発者設定で追加" } } }
+    },
+    "You sign in at the issuer and approve which details are shared. Getting a new one replaces the identity credential you already have from the same issuer." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "発行元でサインインし、共有する情報を承認します。新しく取得すると、同じ発行元から取得済みの本人確認の資格情報は置き換えられます。" } } }
     }
   },
   "version" : "1.1"

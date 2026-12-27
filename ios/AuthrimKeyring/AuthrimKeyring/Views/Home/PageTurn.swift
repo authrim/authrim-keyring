@@ -24,7 +24,7 @@ final class PageTurn {
     var width: CGFloat = 0
 
     /// Follows the finger, bringing in the page before or after `page` depending on the direction.
-    func drag(_ across: CGFloat, from page: HomePage, in paging: HomePaging, lift: CGFloat) {
+    func drag(_ across: CGFloat, from page: HomePage, in paging: HomePaging, pages: [HomePage]? = nil, lift: CGFloat) {
         guard !isTurning else { return }
         offset = across
         guard across != 0 else {
@@ -32,7 +32,7 @@ final class PageTurn {
             return
         }
         let isAfter = across < 0
-        let page = paging.page(from: page, by: isAfter ? 1 : -1)
+        let page = paging.page(from: page, by: isAfter ? 1 : -1, in: pages ?? paging.pages)
         if neighbor?.page != page || neighbor?.isAfter != isAfter {
             // Measured as the drag starts, so it holds still while the finger moves.
             neighbor = Neighbor(page: page, isAfter: isAfter, lift: neighbor?.lift ?? lift)

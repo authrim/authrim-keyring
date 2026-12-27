@@ -18,22 +18,46 @@ nonisolated struct ParsedSDJWT: Sendable {
     }
 }
 
+nonisolated struct MdocClaimKey: Hashable, Sendable {
+    let namespaceUTF8: Data
+    let elementUTF8: Data
+
+    init(namespace: String, element: String) {
+        self.namespaceUTF8 = Data(namespace.utf8)
+        self.elementUTF8 = Data(element.utf8)
+    }
+}
+
 nonisolated struct VerifiedCredential: Sendable {
     let issuedAt: Date?
     let expiresAt: Date
     /// Plain and disclosed claims as display strings.
     let claims: [String: String]
+    /// The verified, disclosure-resolved JSON object. Kept separate from the short UI strings so
+    /// type-metadata paths can select nested and array claims without trusting unverified text.
+    let resolvedPayload: Data
+    let selectivelyDisclosedPaths: Set<[SDJWTClaimPathComponent]>
+    let hasUndisclosedClaims: Bool
+    /// Exact UTF-8 `(namespace, elementIdentifier)` -> storage key in `claims` for `mso_mdoc`.
+    var mdocClaimDisplayKeys: [MdocClaimKey: String]? = nil
+    /// Human-readable label for each mdoc storage key (separates display label from collision-safe key).
+    var mdocClaimDisplayLabels: [String: String]? = nil
+}
+
+nonisolated enum SDJWTClaimPathComponent: Hashable, Sendable {
+    case name(String)
+    case index(Int)
 }
 
 nonisolated enum SDJWTVerifier {
     /// Claims that are protocol plumbing, not shown to the user.
-    static let hiddenClaims: Set<String> = ["_sd", "_sd_alg", "cnf", "status", "iss", "vct", "iat", "exp"]
+    static let hiddenClaims: Set<String> = ["_sd", "_sd_alg", "cnf", "status", "iss", "vct", "vct#integrity", "iat", "exp"]
     static let maxIssuedAtSkew: TimeInterval = 300
     static let maxDisclosures = 64
     static let maxDisplayedClaims = 64
     static let maxClaimValueLength = 1_000
     /// Claims that must stay in the signed payload and never be selectively disclosed (SD-JWT VC 3.2.2.2).
-    static let neverDisclosed: Set<String> = ["iss", "nbf", "exp", "iat", "cnf", "vct", "status", "_sd", "_sd_alg", "..."]
+    static let neverDisclosed: Set<String> = ["iss", "nbf", "exp", "iat", "cnf", "vct", "vct#integrity", "status", "_sd", "_sd_alg", "..."]
 
     /// The `kid` the issuer JWT header names, to pick the key from the issuer's JWKS.
     static func keyID(of parsed: ParsedSDJWT) throws -> String {
@@ -58,7 +82,11 @@ nonisolated enum SDJWTVerifier {
         else { throw fail("The issuer signature is not valid.") }
 
         let payload = parts.payload
-        guard (payload["iss"] as? String) == expectedIssuer else { throw fail("The credential comes from a different issuer.") }
+        let normalizedExpected = expectedIssuer.hasSuffix("/") && expectedIssuer != "https://"
+            ? String(expectedIssuer.dropLast()) : expectedIssuer
+        guard let issuedBy = payload["iss"] as? String,
+              issuedBy == expectedIssuer || issuedBy == normalizedExpected
+        else { throw fail("The credential comes from a different issuer.") }
         guard (payload["vct"] as? String) == expectedVct else { throw fail("The credential is not the type that was offered.") }
 
         guard let cnf = payload["cnf"] as? [String: Any], let jwkObject = cnf["jwk"] as? [String: Any],
@@ -83,72 +111,139 @@ nonisolated enum SDJWTVerifier {
         if let alg = payload["_sd_alg"] as? String, alg != "sha-256" { throw fail("Unsupported disclosure digest algorithm.") }
         if payload["_sd_alg"] != nil, !(payload["_sd_alg"] is String) { throw fail("Unsupported disclosure digest algorithm.") }
 
-        let disclosed = try disclosedClaims(parsed.disclosures, payload: payload)
+        let resolution = try resolveDisclosures(parsed.disclosures, payload: payload)
+        let resolved = resolution.payload
         // Names and values are shown on screen. A name must already be clean display text, so no name
         // can turn into another (a hidden one included) by cleaning; values lose control and format
         // characters (bidi overrides included) and are bounded, like issuer metadata text.
         var claims: [String: String] = [:]
-        let shown = payload.filter { !hiddenClaims.contains($0.key) }.map { ($0.key, $0.value) }
-        for (name, value) in shown + disclosed {
-            guard !hiddenClaims.contains(name) else { throw fail("A disclosure repeats a claim.") }
+        for (name, value) in resolved where !hiddenClaims.contains(name) {
             guard IssuerMetadata.sanitize(name) == name else { throw fail("A claim has no displayable name.") }
             guard claims[name] == nil else { throw fail("A disclosure repeats a claim.") }
             guard claims.count < maxDisplayedClaims else { throw fail("The credential has too many claims.") }
             claims[name] = displayText(value)
         }
-        return VerifiedCredential(issuedAt: issuedAt, expiresAt: Date(timeIntervalSince1970: exp), claims: claims)
+        guard let resolvedPayload = try? JSONSerialization.data(withJSONObject: resolved) else {
+            throw fail("The credential has an invalid claim value.")
+        }
+        return VerifiedCredential(
+            issuedAt: issuedAt, expiresAt: Date(timeIntervalSince1970: exp), claims: claims,
+            resolvedPayload: resolvedPayload, selectivelyDisclosedPaths: resolution.disclosedPaths,
+            hasUndisclosedClaims: resolution.hasUndisclosedClaims)
     }
 
     // MARK: Disclosures
 
-    /// Every disclosure must be a `[salt, name, value]` array whose digest is in the top-level `_sd`.
-    private static func disclosedClaims(_ disclosures: [String], payload: [String: Any]) throws -> [(String, Any)] {
-        guard disclosures.count <= maxDisclosures else { throw fail("The credential has too many disclosures.") }
-        var digests: [String] = []
-        if let raw = payload["_sd"] {
-            guard let list = raw as? [Any], let strings = list as? [String] else { throw fail("The credential lists its disclosures incorrectly.") }
-            digests = strings
-        }
-        // The same digest twice, anywhere in the payload or the disclosures, would let one disclosure stand
-        // for two claims (RFC 9901 7.1).
-        var everyDigest = collectDigests(payload)
-        var seen = Set<String>()
-        var result: [(String, Any)] = []
-        for disclosure in disclosures {
-            let digest = Base64URL.encode(Data(SHA256.hash(data: Data(disclosure.utf8))))
-            guard digests.contains(digest), seen.insert(digest).inserted else {
-                throw fail("A disclosure does not match the signed credential.")
-            }
-            guard let data = Base64URL.decode(disclosure),
-                  let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any], array.count == 3,
-                  array[0] is String, let name = array[1] as? String, !name.isEmpty, !neverDisclosed.contains(name)
-            else { throw fail("A disclosure is malformed.") }
-            everyDigest += collectDigests(array[2])
-            result.append((name, array[2]))
-        }
-        guard Set(everyDigest).count == everyDigest.count else { throw fail("The credential repeats a disclosure digest.") }
-        return result
+    private enum Disclosure {
+        case objectMember(name: String, value: Any)
+        case arrayElement(value: Any)
     }
 
-    /// Every string in an `_sd` array anywhere inside `value`.
-    private static func collectDigests(_ value: Any) -> [String] {
-        if let object = value as? [String: Any] {
-            var found = (object["_sd"] as? [Any])?.compactMap { $0 as? String } ?? []
-            for (_, child) in object { found += collectDigests(child) }
-            return found
-        }
-        if let array = value as? [Any] {
-            return array.flatMap { element -> [String] in
-                // An array element disclosure is referenced as {"...": "<digest>"}.
-                if let object = element as? [String: Any], object.count == 1,
-                   let digest = object["..."] as? String
-                {
-                    return [digest]
+    private struct Resolution {
+        let payload: [String: Any]
+        let disclosedPaths: Set<[SDJWTClaimPathComponent]>
+        let hasUndisclosedClaims: Bool
+    }
+
+    /// Resolve only disclosure digests reachable from the signed payload. An object member may
+    /// contain another `_sd` list, and an array placeholder may disclose an object with its own
+    /// digests (RFC 9901 section 6). The disclosure order does not have to be parent-first.
+    private static func resolveDisclosures(_ disclosures: [String], payload: [String: Any]) throws -> Resolution {
+        guard disclosures.count <= maxDisclosures else { throw fail("The credential has too many disclosures.") }
+        var byDigest: [String: Disclosure] = [:]
+        for disclosure in disclosures {
+            let digest = Base64URL.encode(Data(SHA256.hash(data: Data(disclosure.utf8))))
+            guard let data = Base64URL.decode(disclosure),
+                  let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
+                  (array.count == 2 || array.count == 3), array[0] is String,
+                  byDigest[digest] == nil
+            else { throw fail("A disclosure is malformed.") }
+            if array.count == 3 {
+                guard let name = array[1] as? String, !name.isEmpty,
+                      IssuerMetadata.sanitize(name) == name else {
+                    throw fail("A disclosure is malformed.")
                 }
-                return collectDigests(element)
+                byDigest[digest] = .objectMember(name: name, value: array[2])
+            } else {
+                byDigest[digest] = .arrayElement(value: array[1])
             }
         }
-        return []
+
+        var referenced = Set<String>()
+        var used = Set<String>()
+        var disclosedPaths = Set<[SDJWTClaimPathComponent]>()
+        var hasUndisclosedClaims = false
+        func take(_ digest: String) throws -> Disclosure? {
+            // A digest may occur only once, including references to undisclosed values.
+            guard referenced.insert(digest).inserted else {
+                throw fail("The credential repeats a disclosure digest.")
+            }
+            if let disclosure = byDigest[digest] { used.insert(digest); return disclosure }
+            return nil
+        }
+
+        func resolve(_ value: Any, depth: Int, path: [SDJWTClaimPathComponent]) throws -> Any {
+            guard depth <= 64 else { throw fail("The credential has too many nested claims.") }
+            if let object = value as? [String: Any] {
+                var result: [String: Any] = [:]
+                for (name, child) in object where name != "_sd" {
+                    result[name] = try resolve(child, depth: depth + 1, path: path + [.name(name)])
+                }
+                if let raw = object["_sd"] {
+                    guard let digests = raw as? [String] else {
+                        throw fail("The credential lists its disclosures incorrectly.")
+                    }
+                    for digest in digests {
+                        guard let disclosure = try take(digest) else {
+                            hasUndisclosedClaims = true
+                            continue
+                        }
+                        guard case .objectMember(let name, let child) = disclosure,
+                              result[name] == nil,
+                              name != "_sd", name != "_sd_alg", name != "...",
+                              (depth > 0 || !neverDisclosed.contains(name)) else {
+                            throw fail("A disclosure repeats a claim.")
+                        }
+                        let claimPath = path + [SDJWTClaimPathComponent.name(name)]
+                        disclosedPaths.insert(claimPath)
+                        result[name] = try resolve(child, depth: depth + 1, path: claimPath)
+                    }
+                }
+                return result
+            }
+            if let array = value as? [Any] {
+                var result: [Any] = []
+                for (index, element) in array.enumerated() {
+                    let claimPath = path + [SDJWTClaimPathComponent.index(index)]
+                    if let placeholder = element as? [String: Any], placeholder.count == 1,
+                       let raw = placeholder["..."] {
+                        guard let digest = raw as? String else {
+                            throw fail("A disclosure placeholder is malformed.")
+                        }
+                        guard let disclosure = try take(digest) else {
+                            hasUndisclosedClaims = true
+                            continue
+                        }
+                        guard case .arrayElement(let child) = disclosure else {
+                            throw fail("A disclosure has the wrong shape.")
+                        }
+                        disclosedPaths.insert(claimPath)
+                        result.append(try resolve(child, depth: depth + 1, path: claimPath))
+                    } else {
+                        result.append(try resolve(element, depth: depth + 1, path: claimPath))
+                    }
+                }
+                return result
+            }
+            return value
+        }
+
+        guard let resolved = try resolve(payload, depth: 0, path: []) as? [String: Any],
+              used.count == byDigest.count else {
+            throw fail("A disclosure does not match the signed credential.")
+        }
+        return Resolution(payload: resolved, disclosedPaths: disclosedPaths,
+                          hasUndisclosedClaims: hasUndisclosedClaims)
     }
 
     // MARK: Helpers
@@ -162,7 +257,9 @@ nonisolated enum SDJWTVerifier {
 
     /// `display` without control or format characters, bounded for the screen.
     static func displayText(_ value: Any) -> String {
-        let text = String(display(value).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        let text = String(display(value).unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format
+        })
         return String(text.prefix(maxClaimValueLength))
     }
 

@@ -1,6 +1,4 @@
-- Favorites and tags: star the cards you use most to keep them on top, and swipe the home screen to switch between credentials, passkeys and two-factor codes, or between your favorites and the rest. Sort by name or by when you added them.
-- Search now finds cards by their websites and tags too.
-- Counter-based (HOTP) and Steam Guard codes, and periods other than 30 or 60 seconds.
-- Move in more easily: on iOS 26, import codes and passkeys from apps that support the system's export, such as Passwords. Bitwarden and Ente Auth export files work too.
-- Move out just as easily: export your codes and passkeys to another app on iOS 26.
-- Demo Mode: show the app to someone with made-up cards instead of your own.
+- Verifiable Credential wallet: receive, inspect, and present SD-JWT VC and ISO/IEC 18013-5 (mdoc / mDL) credentials using OpenID4VCI 1.0, OpenID4VP 1.0, and HAIP 1.0.
+- Safari Digital Credentials API support: present eligible mdoc and SD-JWT VC credentials directly from Safari via the system credential sheet on supported iOS versions.
+- Holder keys are bound to the Secure Enclave and protected by Face ID or your passcode, with selective disclosure so you share only the claims you approve.
+- Cleaner home screen: empty category tabs are automatically hidden until you add passkeys, codes, or credentials.

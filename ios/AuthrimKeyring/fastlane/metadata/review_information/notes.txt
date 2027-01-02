@@ -22,3 +22,12 @@ Keyring includes an AutoFill Credential Provider extension for one-time codes (i
 Import (new in 1.1): "Import from Another App" on the Add Account screen reads Google Authenticator transfer QR codes, unencrypted Aegis and 2FAS exports, and text with otpauth:// links. Nothing is sent anywhere.
 
 Passkeys are generated on the device. Synced passkeys use the user's own iCloud Keychain; passkeys the user keeps on this iPhone only use the Secure Enclave. Nothing is sent to us.
+
+Verifiable Credentials & Digital Credentials API (new in 2.0):
+Keyring 2.0 adds OpenID4VCI 1.0, OpenID4VP 1.0, and ISO/IEC 18013-5 (mdoc) Verifiable Credential wallet support (HAIP 1.0 profile), plus a KeyringDocumentProvider extension for Safari Digital Credentials API presentation.
+No real government ID or personal account is required to test this feature:
+1. Open Settings > Developer and turn ON "EUDI Wallet (test)". This enables the public European Digital Identity (EUDI) Reference Issuer sandbox for interoperability testing.
+2. Return to the Home screen, tap + > Add Credential (or Identity Credential), and choose either "EUDI reference issuer (SD-JWT)" or "EUDI reference issuer (mdoc)".
+3. Select a test credential (for example, PID or mDL) and complete the sandbox issuer's mock login prompt to receive the test credential into Keyring.
+4. The credential appears as a card on the Home screen where you can inspect its claims, check status, or delete it.
+(Alternatively, enable "Demo Mode" in Settings to preview sample passkeys, codes, and credentials offline.)
